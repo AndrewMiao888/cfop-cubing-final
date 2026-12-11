@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Copy, Download, FileText, Grid2X2, Heart, LayoutDashboard, Menu, Pencil, Plus, RotateCcw, Search, Sparkles, Trash2, Video, X, Zap } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Copy, Download, FileText, Grid2X2, Heart, LayoutDashboard, Menu, Pencil, Plus, RotateCcw, Search, Sparkles, Timer, Trash2, Video, X, Zap } from '@lucide/vue'
 import { allLessons, beginnerLessons, cfopLessons, methodTracks } from '~/data/lessons'
 import type { Lesson, MethodTrack, Track } from '~/data/lessons'
 import { builtInCases, keyholeCases } from '~/utils/case-data'
@@ -19,7 +19,7 @@ import type { TwoLookSet } from '~/data/two-look'
 // @ts-ignore Shared annotation key for personal algorithms.
 import { algorithmKey } from '~/lib/algorithm-markings.js'
 
-type View = 'dashboard' | 'twolook' | 'two2' | 'fundamentals' | 'learn' | 'videos' | 'algorithms' | 'guides' | 'published' | 'methods' | 'solver' | 'collection' | 'cms'
+type View = 'dashboard' | 'twolook' | 'two2' | 'fundamentals' | 'learn' | 'videos' | 'algorithms' | 'guides' | 'published' | 'methods' | 'solver' | 'timer' | 'collection' | 'cms'
 type MethodEdit = Pick<MethodTrack, 'name' | 'shortName' | 'level' | 'focus' | 'summary' | 'guideUrl'>
 type CaseEdit = { name: string; group: string; description: string }
 type FaceKey = 'U' | 'R' | 'F' | 'D' | 'L' | 'B'
@@ -95,6 +95,7 @@ const navItems = [
   { id: 'guides' as View, label: 'Complete guides', icon: BookOpen },
   { id: 'published' as View, label: 'Published PDFs', icon: FileText },
   { id: 'cms' as View, label: 'Content manager', icon: Pencil },
+  { id: 'timer' as View, label: 'Speed timer', icon: Timer },
   { id: 'solver' as View, label: 'Guided solver', icon: Zap },
   { id: 'collection' as View, label: 'My collection', icon: Bookmark }
 ]
@@ -613,6 +614,7 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
               <div class="hero-actions">
                 <button type="button" class="hero-primary" @click="openLesson(nextLesson.id)">Start learning <ArrowRight :size="18" /></button>
                 <button type="button" class="hero-secondary" @click="go('solver')">Try the solver <ArrowUpRight :size="17" /></button>
+                <button type="button" class="hero-secondary" @click="go('timer')"><Timer :size="16" /> Speed timer</button>
               </div>
             </div>
             <HeroCube />
@@ -734,6 +736,10 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
         <template v-else-if="view === 'solver'">
           <div class="page-heading"><div><span class="eyebrow">YOUR POCKET CUBE COACH</span><h1>Scrambled? Let's solve it.</h1><p>Paint your cube. Get a verified solution in 20 moves or fewer. Follow every turn in 3D.</p></div><span class="solver-heading-badge"><span /> ON-DEVICE SOLVER</span></div>
           <SolverPanel />
+        </template>
+
+        <template v-else-if="view === 'timer'">
+          <SpeedTimer />
         </template>
 
         <template v-else-if="view === 'collection'">
