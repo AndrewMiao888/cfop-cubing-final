@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
 
 const url = process.argv[2] || 'http://127.0.0.1:3000'
+const server = process.argv[2] ? null : spawn(process.execPath, ['.output/server/index.mjs'], { env: { ...process.env, PORT: '3000', HOST: '127.0.0.1' }, stdio: 'ignore' })
+if (server) for (let attempt = 0; attempt < 120; attempt++) { try { if ((await fetch(url)).ok) break } catch {} await new Promise(resolve => setTimeout(resolve, 250)) }
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' })
 const errors = []
@@ -66,4 +69,5 @@ try {
   console.log('Verified 26 stage diagrams, videos on every method step, 42 Roux CMLL, beginner ZZ OCLL/PLL, full 493-case ZBLL navigation, Petrus lesson video/source, and mobile layout.')
 } finally {
   await browser.close()
+  server?.kill()
 }

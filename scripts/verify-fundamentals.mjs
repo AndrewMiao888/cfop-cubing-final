@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
 import { commonSequences, worksOnTwoByTwo } from '../app/data/common-sequences.ts'
 import cube from '../app/lib/cube-model.js'
@@ -10,6 +11,8 @@ for (const item of commonSequences) {
   if (worksOnTwoByTwo(item)) assert(item.moves.split(/\s+/).every(move => /^[URFDLB]/.test(move)), `${item.name} uses only 2×2 outer turns`)
 }
 const url = process.argv[2] || 'http://127.0.0.1:3333/#fundamentals'
+const server = process.argv[2] ? null : spawn(process.execPath, ['.output/server/index.mjs'], { env: { ...process.env, PORT: '3333', HOST: '127.0.0.1' }, stdio: 'ignore' })
+if (server) for (let attempt = 0; attempt < 120; attempt++) { try { if ((await fetch('http://127.0.0.1:3333/')).ok) break } catch {} await new Promise(resolve => setTimeout(resolve, 250)) }
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' })
 const errors = []
@@ -37,7 +40,7 @@ try {
   assert((await page.locator('.fundamentals-auf-feedback').textContent()).includes('Correct'))
   await page.getByRole('button', { name: '2×2', exact: true }).click()
   assert.equal(await page.locator('.fundamentals-shapes article').count(), 7)
-  await page.getByRole('button', { name: 'Videos' }).click()
+  await page.getByRole('button', { name: 'Videos', exact: true }).click()
   assert.equal(await page.locator('.fundamentals-video-list button').count(), 10)
   await page.getByRole('button', { name: 'Recognition & AUF' }).click()
   await page.locator('.fundamentals-next button').click()
@@ -61,4 +64,4 @@ try {
   await page.screenshot({ path: '.screenshots/fundamentals-mobile.png' })
   assert.deepEqual(errors, [])
   console.log('Verified shared 2×2/3×3 sequences, notation, videos, recognition, AUF drill, and per-case replay.')
-} finally { await browser.close() }
+} finally { await browser.close(); server?.kill() }

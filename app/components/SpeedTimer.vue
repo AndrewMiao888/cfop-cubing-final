@@ -6,13 +6,14 @@ import { builtInCases, keyholeCases } from '~/utils/case-data'
 import { cmllCases } from '~/data/cmll-cases'
 import { zbllCases } from '~/data/zbll-cases'
 import twoByTwoCases from '~/data/two-by-two-cases.json'
+import type { UserAuthResponse } from '../../shared/user-auth'
 
 const emit = defineEmits<{ close: [] }>()
 type Penalty = 'none' | '+2' | 'DNF'
 type TimerMode = 'ready' | 'holding' | 'running' | 'holding-stop' | 'inspection' | 'inspection-hold'
 type Solve = { id: string; timeMs: number; penalty: Penalty; scramble: string; createdAt: string }
 type Session = { id: string; name: string; createdAt: string; solves: Solve[] }
-type TimerPane = 'timer' | 'algs' | 'stats' | 'trainer' | 'race' | 'solves' | 'sessions' | 'settings'
+type TimerPane = 'timer' | 'algs' | 'stats' | 'trainer' | 'race' | 'solves' | 'sessions' | 'settings' | 'account'
 type EventId = '333' | '222' | '444' | '555' | '666' | '777' | '333oh' | '333bf' | 'sq1'
 type AlgCard = { id: string; set: string; name: string; cue: string; algorithm: string }
 type TimerStore = { activeSessionId: string; sessions: Session[]; inspectionEnabled: boolean; theme: 'dark' | 'light'; pattern: 'dots' | 'grid' | 'plain'; timerFont: 'clean' | 'mono'; profileName: string; profileColor: string }
@@ -115,6 +116,10 @@ const racePlayerTimes = ref<number[]>([])
 const raceCpuTimes = ref<number[]>([])
 const racePlayerScore = ref(0)
 const raceCpuScore = ref(0)
+const auth = ref<UserAuthResponse>({ configured: false, authenticated: false, user: null })
+const authLoading = ref(true)
+const authSaving = ref(false)
+const authError = ref('')
 const sessionNameDraft = ref('')
 const renameSessionId = ref<string | null>(null)
 const renameSessionOpen = computed(() => renameSessionId.value !== null)
@@ -169,7 +174,7 @@ const modeLabel = computed(() => mode.value === 'holding' ? holdReady.value ? 'R
 const navItems: { id: TimerPane; label: string }[] = [
   { id: 'timer', label: 'Timer' }, { id: 'algs', label: 'Algs' }, { id: 'stats', label: 'Stats' },
   { id: 'trainer', label: 'Trainer' }, { id: 'race', label: 'Race CPU' }, { id: 'solves', label: 'Solves' },
-  { id: 'sessions', label: 'Sessions' }, { id: 'settings', label: 'Settings' }
+  { id: 'sessions', label: 'Sessions' }, { id: 'settings', label: 'Settings' }, { id: 'account', label: 'Account' }
 ]
 const profileInitials = computed(() => store.value.profileName.trim().split(/\s+/).slice(0, 2).map(item => item[0]?.toUpperCase() || '').join('') || 'CP')
 const currentPaneTitle = computed(() => navItems.find(item => item.id === activePane.value)?.label || 'Timer')
@@ -637,8 +642,48 @@ function rateAlg(known: boolean) {
   if (known) algsKnown.value++
   nextAlg()
 }
-function startRace() {
+function userAuthMessage(error: unknown) {
+  const item = error as { data?: { statusMessage?: string; message?: string }; statusMessage?: string; message?: string }
+  return item.data?.statusMessage || item.data?.message || item.statusMessage || item.message || 'Account request failed. Please try again.'
+}
+async function refreshUserAuth(): Promise<UserAuthResponse> {
+  authLoading.value = true
+  try {
+    auth.value = await $fetch<UserAuthResponse>('/api/auth/me', { credentials: 'include', cache: 'no-store' })
+    authError.value = ''
+    if (!auth.value.authenticated) raceActive.value = false
+  } catch (error) {
+    auth.value = { configured: false, authenticated: false, user: null }
+    authError.value = userAuthMessage(error)
+    raceActive.value = false
+  } finally { authLoading.value = false }
+  return auth.value
+}
+async function submitUserAuth(kind: 'login' | 'signup', details: { email: string; displayName: string; password: string }) {
+  if (authSaving.value) return false
+  authSaving.value = true
+  authError.value = ''
+  try {
+    auth.value = await $fetch<UserAuthResponse>(`/api/auth/${kind}`, { method: 'POST', credentials: 'include', body: details })
+    if (auth.value.user) store.value.profileName = auth.value.user.displayName
+    return auth.value.authenticated
+  } catch (error) { authError.value = userAuthMessage(error); return false }
+  finally { authSaving.value = false }
+}
+async function logoutUserAuth() {
+  if (authSaving.value) return
+  authSaving.value = true
+  authError.value = ''
+  try {
+    await $fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
+    auth.value = { configured: true, authenticated: false, user: null }
+    raceActive.value = false
+  } catch (error) { authError.value = userAuthMessage(error) }
+  finally { authSaving.value = false }
+}
+async function startRace() {
   if (mode.value !== 'ready' || selectedEvent.value !== '333') return
+  if (!(await refreshUserAuth()).authenticated) { activePane.value = 'race'; return }
   raceActive.value = true
   racePlayerTimes.value = []
   raceCpuTimes.value = []
@@ -690,6 +735,7 @@ onMounted(() => {
   if (!currentSession.value.createdAt) currentSession.value.createdAt = new Date().toISOString()
   scramble.value = makeScramble(selectedEvent.value)
   hydrated.value = true
+  void refreshUserAuth()
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('keyup', handleKeyUp)
   window.addEventListener('blur', handleWindowBlur)
@@ -716,6 +762,7 @@ onBeforeUnmount(() => {
 
 provide('speedTimerContext', reactive({
   close: () => emit('close'), store, activePane, navItems, profileInitials, currentPaneTitle, mode, holdReady, scramble, hydrated,
+  auth, authLoading, authSaving, authError, refreshUserAuth, submitUserAuth, logoutUserAuth,
   events, selectedEvent, activeEvent, selectEvent, algSetOptions, algSetCounts, selectedAlgSet, currentAlg, currentAlgIndex, algPool, algRevealed, algsSeen, algsKnown, nextAlg, rateAlg,
   raceActive, racePlayerTimes, raceCpuTimes, racePlayerAverage, raceCpuAverage, racePlayerBest, raceCpuBest, raceWins, racePlayerScore, raceCpuScore, raceRound, raceWinner, startRace, stopRace,
   scrambleLocked, copyStatus, refreshScramble, copyScramble, modeLabel, timerDisplay, handleTimerPointerDown, handleTimerPointerUp, handleTimerPointerCancel,

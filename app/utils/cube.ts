@@ -23,9 +23,7 @@ export const cubeModel = model as {
 }
 
 export function isValidAlgorithm(input: string, basicOnly = false): boolean {
-  // Development mode: keep arbitrary study notation editable while the cube
-  // renderer simply applies the move tokens it understands.
-  if (typeof input === 'string' && input.length <= 2000) return true
+  if (typeof input !== 'string' || input.length > 2000) return false
   const cleaned = input.replace(/[’′]/g, "'").replace(/[()[\]]/g, ' ').trim()
   if (!cleaned) return false
   const token = basicOnly ? /^[URFDLB](?:[23]'?|')?$/ : /^[URFDLBMESxyzurfdlb](?:w)?(?:[23]'?|')?$/

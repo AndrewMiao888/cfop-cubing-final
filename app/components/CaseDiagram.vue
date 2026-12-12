@@ -5,10 +5,10 @@ import type { CasePreview } from '~/utils/cube'
 import { cubeModel } from '~/utils/cube'
 import { colorFor, diagramCells, stickerLabelColor } from '~/utils/diagram'
 import type { DiagramData } from '~/utils/diagram'
-const props = defineProps<{ preview?: CasePreview; diagram?: DiagramData; set: string; palette?: Record<string, string>; large?: boolean; interactive?: boolean; selected?: string; net?: boolean }>()
+const props = withDefaults(defineProps<{ preview?: CasePreview; diagram?: DiagramData; set: string; palette?: Record<string, string>; large?: boolean; interactive?: boolean; selected?: string; net?: boolean }>(), { net: undefined })
 const emit = defineEmits<{ sticker: [id: string]; view: [value: {yaw:number;pitch:number}] }>()
 const uid = useId().replace(/:/g, '')
-const isNet = computed(() => props.net !== false)
+const isNet = computed(() => props.net ?? props.set === 'F2L')
 const facelets = computed(() => {
   if (props.diagram) return props.diagram.faces
   const result = cubeModel.facelets(cubeModel.solved())

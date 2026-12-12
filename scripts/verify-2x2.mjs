@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
 import cases from '../app/data/two-by-two-cases.json' with { type: 'json' }
 import cube from '../app/lib/cube-model.js'
@@ -17,6 +18,8 @@ for (const [set, count] of Object.entries(expected)) {
 }
 
 const url = process.argv[2] || 'http://127.0.0.1:3333/#2x2'
+const server = process.argv[2] ? null : spawn(process.execPath, ['.output/server/index.mjs'], { env: { ...process.env, PORT: '3333', HOST: '127.0.0.1' }, stdio: 'ignore' })
+if (server) for (let attempt = 0; attempt < 120; attempt++) { try { if ((await fetch('http://127.0.0.1:3333/')).ok) break } catch {} await new Promise(resolve => setTimeout(resolve, 250)) }
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' })
 const errors = []
@@ -56,4 +59,5 @@ try {
   console.log('Verified 140 source cases, case diagrams, method videos, search, and mobile layout.')
 } finally {
   await browser.close()
+  server?.kill()
 }

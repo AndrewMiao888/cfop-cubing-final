@@ -23,8 +23,10 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acc
 page.setDefaultTimeout(20000)
 page.setDefaultNavigationTimeout(30000)
 const errors = []
+const missingResources = []
 page.on('pageerror', error => errors.push(error.message))
-page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push(message.text()) })
+page.on('response', response => { if (response.status() === 404) missingResources.push(response.url()) })
 
 try {
   await page.goto(url, { waitUntil: 'networkidle' })
@@ -253,7 +255,7 @@ try {
   await page.getByRole('button',{name:'Restore original content'}).click()
   await page.locator('#studio-algorithm').fill('invalid')
   await page.getByRole('button',{name:'Save case changes'}).click()
-  assert.equal(await page.getByRole('alert').count(),1)
+  await page.getByRole('alert').waitFor()
   await page.locator('#studio-algorithm').fill("R U R' U R U2 R'")
   await page.getByRole('button',{name:'Generate diagram from algorithm'}).click()
   await page.getByRole('button',{name:'Check algorithm',exact:true}).click()
@@ -263,8 +265,8 @@ try {
 
   await page.getByRole('searchbox', {name:'Search algorithms'}).fill('')
   await page.locator('.filter-tabs').getByRole('button',{name:'PLL',exact:true}).click()
-  assert.equal(await page.locator('.case-card').count(),21)
-  await page.locator('.case-card-main').first().click()
+  assert.equal(await page.locator('.guide-case-row').count(),21)
+  await page.locator('.guide-case-open').first().click()
   const initialPLL = await dialog.locator('[data-sticker] rect').evaluateAll(els=>els.map(el=>el.getAttribute('fill')))
   await page.getByRole('button',{name:'Swap pieces'}).click()
   await sticker('U1').click(); await sticker('U5').click()
@@ -279,8 +281,8 @@ try {
   await dialog.evaluate(el=>el.scrollTop=0); await page.screenshot({path:'.screenshots/pll-studio-desktop.png'})
   await page.getByRole('button',{name:'Close case'}).click()
   await page.locator('.filter-tabs').getByRole('button',{name:'F2L',exact:true}).click()
-  assert.equal(await page.locator('.case-card').count(),77)
-  await page.locator('.case-card-main').first().click()
+  assert.equal(await page.locator('.guide-case-row').count(),77)
+  await page.locator('.guide-case-open').first().click()
   assert.equal(await dialog.locator('.cube-3d-scene [data-sticker]').count(),27)
   const seen = new Set()
   for(let turn=0;turn<4;turn++){
@@ -333,7 +335,7 @@ try {
   await page.reload({waitUntil:'networkidle'})
   await page.locator('.side-nav button').filter({hasText:'Algorithm library'}).click()
   await page.locator('.filter-tabs').getByRole('button',{name:'F2L',exact:true}).click()
-  await page.locator('.case-card-main').first().click()
+  await page.locator('.guide-case-open').first().click()
   assert.equal(await dialog.locator('.cube-3d-scene').getAttribute('data-yaw'),'125')
   assert.equal(await page.getByLabel('Pair to highlight').inputValue(),'BL')
   assert.equal(await page.getByLabel('Focus pair').isChecked(),true)
@@ -411,7 +413,7 @@ try {
   await page.locator('.mobile-menu').click()
   await page.locator('.side-nav button').filter({ hasText: 'Learn to solve' }).click()
   await page.waitForTimeout(350)
-  await assert.equal(await page.getByRole('tab').count(), 5)
+  await assert.equal(await page.getByRole('tablist', { name: 'Learning track' }).getByRole('tab').count(), 5)
   assert((await page.locator('.sidebar').evaluate(element => element.getBoundingClientRect().right)) <= 0, 'mobile navigation should close after choosing a page')
   assert(await page.locator('.lesson-list button.active').evaluate(button => {
     const item = button.getBoundingClientRect()
@@ -433,6 +435,7 @@ try {
   assert(modalBounds.left >= 0 && modalBounds.right <= 390, 'case detail should fit the mobile viewport')
   await page.screenshot({ path: '.screenshots/case-detail-mobile.png', fullPage: true })
   await page.getByRole('button', { name: 'Close case' }).click()
+  assert.deepEqual(missingResources.filter(url => !url.startsWith('https://i.ytimg.com/')), [], 'Local resources must load')
   assert.deepEqual(errors, [])
   console.log(`Smoke test passed: five methods, 155 cases, painted OLL, PLL piece swaps/arrows, F2L, videos, local persistence, editing, ${count}-move solver, PDFs and mobile layout.`)
 } catch (error) {

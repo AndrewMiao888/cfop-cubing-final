@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
 
 const url = process.argv[2] || 'http://127.0.0.1:3000'
+const server = process.argv[2] ? null : spawn(process.execPath, ['.output/server/index.mjs'], { env: { ...process.env, PORT: '3000', HOST: '127.0.0.1' }, stdio: 'ignore' })
+if (server) for (let attempt = 0; attempt < 120; attempt++) { try { if ((await fetch(url)).ok) break } catch {} await new Promise(resolve => setTimeout(resolve, 250)) }
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' })
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
 const errors = []
@@ -35,11 +38,11 @@ try {
   await page.screenshot({ path: '.screenshots/reference-pll-desktop.png' })
 
   await filter('Common sequences')
-  assert.equal(await page.locator('.common-sequence-card').count(), 20)
+  assert.equal(await page.locator('.common-sequence-card').count(), 27)
   assert.match(await page.locator('.common-sequences').innerText(), /Sexy[\s\S]*R U R' U'/)
   await page.locator('.side-nav button').filter({ hasText: 'Complete guides' }).click()
   await page.getByRole('tablist', { name: 'Reference guide' }).getByRole('tab', { name: /Common sequences/ }).click()
-  assert.equal(await page.locator('.common-sequence-card').count(), 20)
+  assert.equal(await page.locator('.common-sequence-card').count(), 27)
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
   await page.screenshot({ path: '.screenshots/reference-sequences-mobile.png' })
@@ -47,4 +50,5 @@ try {
   console.log('Reference layout browser checks passed: all case families, per-case details, sequences and mobile width.')
 } finally {
   await browser.close()
+  server?.kill()
 }

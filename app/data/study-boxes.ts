@@ -2,7 +2,7 @@ import type { CubeCase } from '~/utils/case-data'
 import type { DiagramData } from '~/utils/diagram'
 import type { StudyBox } from '~/utils/annotations'
 // @ts-ignore Pure move analysis, also exercised by Node verification.
-import { autoMarkings, moveTokens } from '~/lib/algorithm-markings.js'
+import { autoMarkings, moveTokens } from '../lib/algorithm-markings.js'
 const box=(id:string,kind:StudyBox['kind'],title:string,body:string,moves=''):StudyBox=>({id,kind,title,body,moves})
 // Independently authored practice prompts, derived from move sequences and cube
 // geometry. They are companion notes, not transcriptions of the source guides.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Copy, Download, FileText, Grid2X2, Heart, LayoutDashboard, Menu, Pencil, Plus, RotateCcw, Search, Sparkles, Timer, Trash2, Trophy, Video, X, Zap } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Copy, Download, FileText, Grid2X2, Heart, LayoutDashboard, Menu, Pencil, Plus, RotateCcw, Search, Sparkles, Timer, Trash2, Trophy, UserRound, Video, X, Zap } from '@lucide/vue'
 import { allLessons, beginnerLessons, cfopLessons, methodTracks } from '~/data/lessons'
 import type { Lesson, MethodTrack, Track } from '~/data/lessons'
 import { builtInCases, keyholeCases } from '~/utils/case-data'
@@ -19,7 +19,7 @@ import type { TwoLookSet } from '~/data/two-look'
 // @ts-ignore Shared annotation key for personal algorithms.
 import { algorithmKey } from '~/lib/algorithm-markings.js'
 
-type View = 'cubedesk' | 'dashboard' | 'twolook' | 'two2' | 'fundamentals' | 'learn' | 'videos' | 'algorithms' | 'guides' | 'published' | 'methods' | 'solver' | 'timer' | 'algs' | 'race' | 'collection' | 'cms'
+type View = 'cubedesk' | 'dashboard' | 'twolook' | 'two2' | 'fundamentals' | 'learn' | 'videos' | 'algorithms' | 'guides' | 'published' | 'methods' | 'solver' | 'timer' | 'algs' | 'race' | 'account' | 'collection' | 'cms'
 type MethodEdit = Pick<MethodTrack, 'name' | 'shortName' | 'level' | 'focus' | 'summary' | 'guideUrl'>
 type CaseEdit = { name: string; group: string; description: string }
 type FaceKey = 'U' | 'R' | 'F' | 'D' | 'L' | 'B'
@@ -56,7 +56,7 @@ const cmsSaving = ref(false)
 const cmsStatus = ref('')
 const cmsError = ref('')
 const cmsEditingCaseId = ref<string | null>(null)
-const view = ref<View>('cubedesk')
+const view = ref<View>('dashboard')
 const fundamentalsPuzzle = ref<'2x2' | '3x3'>('3x3')
 const track = ref<Track>('beginner')
 const selectedLessonId = ref('notation')
@@ -99,6 +99,7 @@ const navItems = [
   { id: 'timer' as View, label: 'Speed timer', icon: Timer },
   { id: 'algs' as View, label: 'Alg trainer', icon: Grid2X2 },
   { id: 'race' as View, label: 'Race CPU', icon: Trophy },
+  { id: 'account' as View, label: 'Log in / Sign up', icon: UserRound },
   { id: 'solver' as View, label: 'Guided solver', icon: Zap },
   { id: 'collection' as View, label: 'My collection', icon: Bookmark }
 ]
@@ -625,6 +626,7 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
                 <button type="button" class="hero-secondary" @click="go('timer')"><Timer :size="16" /> Speed timer</button>
                 <button type="button" class="hero-secondary" @click="go('algs')"><Grid2X2 :size="16" /> Train algorithms</button>
                 <button type="button" class="hero-secondary" @click="go('race')"><Trophy :size="16" /> Race CPU</button>
+                <button type="button" class="hero-secondary" @click="go('account')"><UserRound :size="16" /> Log in / Sign up</button>
               </div>
             </div>
             <HeroCube />
@@ -750,8 +752,8 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
           <SolverPanel />
         </template>
 
-        <template v-else-if="view === 'timer' || view === 'algs' || view === 'race'">
-          <SpeedTimer :key="view" :initial-pane="view === 'algs' ? 'algs' : view === 'race' ? 'race' : 'timer'" @close="go('dashboard')" />
+        <template v-else-if="view === 'timer' || view === 'algs' || view === 'race' || view === 'account'">
+          <SpeedTimer :key="view" :initial-pane="view === 'algs' ? 'algs' : view === 'race' ? 'race' : view === 'account' ? 'account' : 'timer'" @close="go('dashboard')" />
         </template>
 
         <template v-else-if="view === 'collection'">

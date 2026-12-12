@@ -10,6 +10,7 @@
     "preview": "nuxt preview",
     "typecheck": "nuxt typecheck",
     "test:smoke": "node scripts/smoke.mjs",
+    "test:auth": "node scripts/verify-auth.mjs",
     "test:academy": "node scripts/verify-academy.mjs",
     "test:diagrams": "node scripts/verify-reference-cases.mjs && node scripts/verify-diagrams.mjs && node scripts/verify-two-look.mjs",
     "generate:references": "node scripts/generate-reference-cases.mjs",
