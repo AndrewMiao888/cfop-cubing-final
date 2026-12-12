@@ -7,7 +7,7 @@ for(let i=0;i<60;i++){try{if((await fetch(url)).ok)break}catch{}await new Promis
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'})
 const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'})
 const errors=[];page.on('pageerror',e=>errors.push(e.message))
-const guides=()=>page.locator('.side-nav button').filter({hasText:'Complete guides'}).click()
+const guides=async()=>{if(await page.locator('.timer-tools-button').count()){await page.locator('.timer-tools-button').click();await page.locator('.timer-tool-menu button').filter({hasText:'Learning studio'}).click()}await page.locator('.side-nav button').filter({hasText:'Complete guides'}).click()}
 const section=name=>page.getByRole('navigation',{name:'Guide contents'}).getByRole('button',{name:new RegExp(name)}).evaluate(element=>element.click())
 const book=name=>page.getByRole('tablist',{name:'Reference guide'}).getByRole('tab',{name:new RegExp(name)}).evaluate(element=>element.click())
 async function waitForOriginal(guide,pageNumber,pageCount){

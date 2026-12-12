@@ -19,7 +19,7 @@ import type { TwoLookSet } from '~/data/two-look'
 // @ts-ignore Shared annotation key for personal algorithms.
 import { algorithmKey } from '~/lib/algorithm-markings.js'
 
-type View = 'cubedesk' | 'dashboard' | 'twolook' | 'two2' | 'fundamentals' | 'learn' | 'videos' | 'algorithms' | 'guides' | 'published' | 'methods' | 'solver' | 'timer' | 'algs' | 'race' | 'account' | 'collection' | 'cms'
+type View = 'dashboard' | 'twolook' | 'two2' | 'fundamentals' | 'learn' | 'videos' | 'algorithms' | 'guides' | 'published' | 'methods' | 'solver' | 'timer' | 'algs' | 'race' | 'account' | 'collection' | 'cms'
 type MethodEdit = Pick<MethodTrack, 'name' | 'shortName' | 'level' | 'focus' | 'summary' | 'guideUrl'>
 type CaseEdit = { name: string; group: string; description: string }
 type FaceKey = 'U' | 'R' | 'F' | 'D' | 'L' | 'B'
@@ -56,7 +56,7 @@ const cmsSaving = ref(false)
 const cmsStatus = ref('')
 const cmsError = ref('')
 const cmsEditingCaseId = ref<string | null>(null)
-const view = ref<View>('dashboard')
+const view = ref<View>('timer')
 const fundamentalsPuzzle = ref<'2x2' | '3x3'>('3x3')
 const track = ref<Track>('beginner')
 const selectedLessonId = ref('notation')
@@ -84,7 +84,6 @@ const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 
 const navItems = [
-  { id: 'cubedesk' as View, label: 'CubeDesk', icon: Timer },
   { id: 'dashboard' as View, label: 'Overview', icon: LayoutDashboard },
   { id: 'learn' as View, label: 'Learn to solve', icon: BookOpen },
   { id: 'videos' as View, label: 'CubeHead videos', icon: Video },
@@ -485,7 +484,6 @@ function nextInLesson() {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && view.value === 'cubedesk') { event.preventDefault(); go('dashboard'); return }
   if (event.key === 'Escape') { closeCase(); caseFormOpen.value = false; lessonEditorOpen.value = false; methodEditorOpen.value = false; mobileNavOpen.value = false }
   if (event.key === 'Tab') {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
@@ -568,10 +566,7 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
 </script>
 
 <template>
-  <div v-if="view === 'cubedesk'" class="cubedesk-embed-shell">
-    <iframe class="cubedesk-embed-frame" src="https://www.cubedesk.io/" title="CubeDesk speedcubing timer" allow="fullscreen; clipboard-read; clipboard-write; gamepad; bluetooth" allowfullscreen />
-    <div class="cubedesk-embed-tools"><span>CubeDesk · Fullscreen</span><span><kbd>Esc</kbd> HOME</span><button type="button" @click="go('dashboard')">Back to CubeFlow</button><a href="https://www.cubedesk.io/" target="_blank" rel="noopener noreferrer">Open CubeDesk ↗</a></div>
-  </div>
+  <ClientOnly v-if="view === 'timer' || view === 'algs' || view === 'race' || view === 'account'"><SpeedTimer :key="view" :initial-pane="view === 'algs' ? 'algs' : view === 'race' ? 'race' : view === 'account' ? 'account' : 'timer'" @close="go('dashboard')" /><template #fallback><div class="boot-screen" role="status" aria-label="Loading CubeFlow"><img class="boot-screen-logo" src="/cubeflow-logo.svg" alt="CubeFlow logo" /><p>Preparing your timer</p></div></template></ClientOnly>
   <div v-else class="app-shell">
     <Transition name="boot-fade"><div v-if="!hydrated" class="boot-screen" role="status" aria-label="Loading CubeFlow"><img class="boot-screen-logo" src="/cubeflow-logo.svg" alt="CubeFlow logo" /><p>Getting your cube studio ready</p></div></Transition>
     <nav class="mobile-dock" aria-label="Persistent navigation"><button v-for="item in navItems.filter(item => item.id !== 'videos')" :key="item.id" :class="{active:view===item.id}" :aria-current="view===item.id?'page':undefined" @click="go(item.id)"><component :is="item.icon" :size="18" /><span>{{ item.label }}</span></button></nav>
@@ -752,10 +747,6 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
           <SolverPanel />
         </template>
 
-        <template v-else-if="view === 'timer' || view === 'algs' || view === 'race' || view === 'account'">
-          <SpeedTimer :key="view" :initial-pane="view === 'algs' ? 'algs' : view === 'race' ? 'race' : view === 'account' ? 'account' : 'timer'" @close="go('dashboard')" />
-        </template>
-
         <template v-else-if="view === 'collection'">
           <div class="page-heading"><div><span class="eyebrow">YOUR PERSONAL CUBEBOOK</span><h1>Make this method yours.</h1><p>Your favorite cases, custom algorithms and notes stay on this device.</p></div><button type="button" class="primary-button" @click="openCaseForm()"><Plus :size="18" /> New case</button></div>
           <div class="collection-stats"><div><Heart :size="20" /><strong>{{ studio.favoriteCases.length }}</strong><span>Saved cases</span></div><div><Pencil :size="20" /><strong>{{ Object.keys(studio.preferredAlgorithms).length }}</strong><span>Custom algorithms</span></div><div><Grid2X2 :size="20" /><strong>{{ studio.customCases.length }}</strong><span>Original cases</span></div></div>
@@ -823,6 +814,5 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
 </template>
 
 <style scoped>
-.cubedesk-embed-shell{position:fixed;inset:0;z-index:2000;background:#0b0d10;color:#e8edf2;font:500 11px Inter,system-ui,sans-serif}.cubedesk-embed-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}.cubedesk-embed-tools{position:absolute;z-index:2;left:16px;bottom:16px;display:flex;align-items:center;gap:12px;padding:9px 11px;border:1px solid #ffffff24;border-radius:10px;background:#101319eF;box-shadow:0 10px 36px #0007;backdrop-filter:blur(16px);opacity:.35;transition:opacity .2s}.cubedesk-embed-tools:hover,.cubedesk-embed-tools:focus-within{opacity:1}.cubedesk-embed-tools>span:first-child{padding-right:11px;border-right:1px solid #ffffff24;font-weight:700;letter-spacing:.04em}.cubedesk-embed-tools>span:nth-child(2){color:#9ba5b5;font-size:9px}.cubedesk-embed-tools kbd{padding:3px 5px;border:1px solid #ffffff30;border-radius:4px;background:#ffffff12;color:#fff;font:600 9px ui-monospace,monospace}.cubedesk-embed-tools button,.cubedesk-embed-tools a{padding:6px 9px;border:1px solid #ffffff25;border-radius:6px;background:transparent;color:#f1f5f9;font:600 10px Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}.cubedesk-embed-tools button:hover,.cubedesk-embed-tools a:hover{background:#ffffff14}@media(max-width:560px){.cubedesk-embed-tools{left:9px;bottom:9px;gap:6px;padding:7px}.cubedesk-embed-tools>span:first-child{display:none}.cubedesk-embed-tools button,.cubedesk-embed-tools a{font-size:9px;padding:6px}}
 .landing-timer-tab{position:relative;isolation:isolate;display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px 25px;width:100%;min-height:190px;margin:24px 0 31px;padding:26px 34px;overflow:hidden;border:1px solid #4ed58d45;border-radius:20px;background:radial-gradient(ellipse at 82% 15%,#38c77927 0,transparent 38%),linear-gradient(110deg,#0c1312,#101714 62%,#101e17);color:#f2f6f4;text-align:left;cursor:pointer;box-shadow:0 18px 60px #0a130c1e;transition:transform .22s,border-color .22s,box-shadow .22s}.landing-timer-tab:hover{transform:translateY(-3px);border-color:#48d58b9c;box-shadow:0 24px 70px #12352135}.landing-timer-tab:focus-visible{outline:3px solid #57d691;outline-offset:4px}.landing-timer-topline{position:relative;z-index:1;display:flex;align-items:center;gap:9px;color:#7bdca6;font-size:9px;font-weight:800;letter-spacing:.16em}.landing-timer-topline i,.landing-timer-copy i{width:4px;height:4px;border-radius:50%;background:#56d58d}.landing-timer-tab>strong{position:relative;z-index:1;grid-column:1;font:700 clamp(56px,8vw,104px)/.92 Outfit,Inter,sans-serif;letter-spacing:-.075em}.landing-timer-copy{position:relative;z-index:1;grid-column:1;display:flex;align-items:center;gap:10px;color:#aab7af;font-size:12px}.landing-timer-copy i{width:3px;height:3px;background:#78887d}.landing-timer-action{position:relative;z-index:1;grid-column:2;grid-row:1/4;display:grid;place-items:center;gap:10px;width:60px;height:60px;border:1px solid #60da9950;border-radius:18px;background:#38c77916;color:#83e6ac;transition:background .2s,transform .2s}.landing-timer-tab:hover .landing-timer-action{transform:translateX(3px);background:#38c77928}.landing-timer-grid{position:absolute;z-index:-1;inset:0;opacity:.2;pointer-events:none;background-image:linear-gradient(#8fce9b12 1px,transparent 1px),linear-gradient(90deg,#8fce9b12 1px,transparent 1px);background-size:34px 34px;mask-image:linear-gradient(90deg,transparent 25%,#000)}@media(max-width:600px){.landing-timer-tab{min-height:156px;padding:21px;border-radius:15px}.landing-timer-topline{font-size:7px;letter-spacing:.1em}.landing-timer-tab>strong{font-size:58px}.landing-timer-copy{font-size:9px;gap:6px}.landing-timer-action{width:46px;height:46px;border-radius:14px}}
 </style>

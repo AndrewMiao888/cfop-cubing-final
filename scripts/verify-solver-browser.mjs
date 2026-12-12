@@ -13,9 +13,11 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce',acceptDownloads:true,hasTouch:true})
 const errors=[];page.on('pageerror',e=>errors.push(e.message))
 const state=alg=>model.facelets(model.apply(model.solved(),alg))
+async function enterStudio(){if(await page.locator('.timer-tools-button').count()){await page.locator('.timer-tools-button').click();await page.locator('.timer-tool-menu button').filter({hasText:'Learning studio'}).click()}}
 async function load(faces){
   await page.evaluate(f=>localStorage.setItem('cubeflow-solver-v1',JSON.stringify(f)),faces)
   await page.reload({waitUntil:'networkidle'})
+  await enterStudio()
   await page.locator('.side-nav button').filter({hasText:'Guided solver'}).click()
 }
 try{
@@ -66,6 +68,7 @@ try{
   await page.getByRole('button',{name:'Generate 20-move scramble',exact:true}).click()
   const savedScramble=await page.locator('.scramble-notation span').allTextContents()
   await page.reload({waitUntil:'networkidle'})
+  await enterStudio()
   await page.locator('.side-nav button').filter({hasText:'Guided solver'}).click()
   assert.deepEqual(await page.locator('.scramble-notation span').allTextContents(),savedScramble)
   assert.deepEqual(await stored(),state(savedScramble.join(' ')))

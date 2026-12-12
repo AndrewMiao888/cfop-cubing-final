@@ -13,6 +13,8 @@ const filter = label => page.locator('.filter-tabs button').filter({ hasText: ne
 
 try {
   await page.goto(url, { waitUntil: 'domcontentloaded' })
+  await page.locator('.timer-tools-button').click()
+  await page.locator('.timer-tool-menu button').filter({ hasText: 'Learning studio' }).click()
   await page.locator('.side-nav button').filter({ hasText: 'Algorithm library' }).click()
   await filter('F2L')
   await page.locator('.guide-case-row').first().waitFor()

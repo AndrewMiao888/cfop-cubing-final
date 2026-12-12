@@ -8,7 +8,8 @@ for(let i=0;i<60;i++){try{if((await fetch(url)).ok)break}catch{}await new Promis
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'})
 const page=await browser.newPage({viewport:{width:1440,height:1000},acceptDownloads:true,reducedMotion:'reduce'})
 const errors=[];page.on('pageerror',e=>errors.push(e.message))
-const library=async()=>page.locator('.side-nav button').filter({hasText:'Algorithm library'}).click()
+const enterStudio=async()=>{if(await page.locator('.timer-tools-button').count()){await page.locator('.timer-tools-button').click();await page.locator('.timer-tool-menu button').filter({hasText:'Learning studio'}).click()}}
+const library=async()=>{await enterStudio();await page.locator('.side-nav button').filter({hasText:'Algorithm library'}).click()}
 const filter=async name=>page.locator('.filter-tabs').getByRole('button',{name,exact:true}).click()
 const dialog=page.getByRole('dialog')
 try{

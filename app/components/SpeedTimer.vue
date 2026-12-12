@@ -176,7 +176,7 @@ const navItems: { id: TimerPane; label: string }[] = [
   { id: 'trainer', label: 'Trainer' }, { id: 'race', label: 'Race CPU' }, { id: 'solves', label: 'Solves' },
   { id: 'sessions', label: 'Sessions' }, { id: 'settings', label: 'Settings' }, { id: 'account', label: 'Account' }
 ]
-const profileInitials = computed(() => store.value.profileName.trim().split(/\s+/).slice(0, 2).map(item => item[0]?.toUpperCase() || '').join('') || 'CP')
+const profileInitials = computed(() => (auth.value.user?.displayName || store.value.profileName).trim().split(/\s+/).slice(0, 2).map((item: string) => item[0]?.toUpperCase() || '').join('') || 'CP')
 const currentPaneTitle = computed(() => navItems.find(item => item.id === activePane.value)?.label || 'Timer')
 const inspectionPenalty = computed<Penalty>(() => inspectionElapsedMs.value >= INSPECTION_DNF_MS ? 'DNF' : inspectionElapsedMs.value >= INSPECTION_MS ? '+2' : 'none')
 const timerDisplay = computed(() => {

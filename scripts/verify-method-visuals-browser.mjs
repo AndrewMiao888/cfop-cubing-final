@@ -13,6 +13,8 @@ page.on('pageerror', error => errors.push(error.message))
 fs.mkdirSync('.screenshots', { recursive: true })
 try {
   await page.goto(url, { waitUntil: 'domcontentloaded' })
+  await page.locator('.timer-tools-button').click()
+  await page.locator('.timer-tool-menu button').filter({ hasText: 'Learning studio' }).click()
   await page.locator('.side-nav button').filter({ hasText: 'Method algorithms' }).click()
   const expected = { Beginner: 7, CFOP: 4, Roux: 4, ZZ: 4, Petrus: 7 }
   for (const [method, count] of Object.entries(expected)) {

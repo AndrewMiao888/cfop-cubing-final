@@ -49,7 +49,8 @@ try {
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.goto(base, { waitUntil: 'domcontentloaded' })
-  await page.locator('.side-nav button').filter({ hasText: 'Race CPU' }).click()
+  await page.getByRole('button', { name: /Tools/ }).click()
+  await page.locator('.timer-tool-menu button').filter({ hasText: 'Race CPU' }).click()
   await page.getByRole('heading', { name: 'Sign in to battle.' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Start first to 5' }).count(), 0)
   await page.getByRole('button', { name: 'Sign up', exact: true }).click()
@@ -81,7 +82,8 @@ try {
   await page.getByRole('heading', { name: 'You wins the battle' }).waitFor()
   assert.deepEqual(pageErrors, [])
 
-  await page.locator('.timer-nav button').filter({ hasText: 'Account' }).click()
+  await page.getByRole('button', { name: 'Open account menu' }).click()
+  await page.locator('.timer-account-menu button').filter({ hasText: 'Account' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('button', { name: 'Log in', exact: true }).last().waitFor()
   const wrong = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password: 'Wrong-password-123' }) })
@@ -90,7 +92,8 @@ try {
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Log in', exact: true }).last().click()
   await page.getByText('Ready for 1v1 battles').waitFor()
-  await page.locator('.timer-nav button').filter({ hasText: 'Race CPU' }).click()
+  await page.getByRole('button', { name: /Tools/ }).click()
+  await page.locator('.timer-tool-menu button').filter({ hasText: 'Race CPU' }).click()
   await page.getByRole('heading', { name: '1v1 CPU battle' }).waitFor()
 
   const duplicate = await api('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, displayName: 'Test Cubber', password }) })
