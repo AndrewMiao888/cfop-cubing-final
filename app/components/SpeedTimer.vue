@@ -113,6 +113,8 @@ const algsKnown = ref(0)
 const raceActive = ref(false)
 const racePlayerTimes = ref<number[]>([])
 const raceCpuTimes = ref<number[]>([])
+const racePlayerScore = ref(0)
+const raceCpuScore = ref(0)
 const sessionNameDraft = ref('')
 const renameSessionId = ref<string | null>(null)
 const renameSessionOpen = computed(() => renameSessionId.value !== null)
@@ -160,7 +162,9 @@ const racePlayerAverage = computed(() => { const values = racePlayerTimes.value.
 const raceCpuAverage = computed(() => { const values = raceCpuTimes.value.filter(Number.isFinite); return values.length ? Math.max(3510, values.reduce((sum, value) => sum + value, 0) / values.length) : null })
 const racePlayerBest = computed(() => { const values = racePlayerTimes.value.filter(Number.isFinite); return values.length ? Math.min(...values) : null })
 const raceCpuBest = computed(() => { const values = raceCpuTimes.value.filter(Number.isFinite); return values.length ? Math.max(2510, Math.min(...values)) : null })
-const raceWins = computed(() => racePlayerTimes.value.filter((value, index) => value < (raceCpuTimes.value[index] ?? Infinity)).length)
+const raceWins = computed(() => racePlayerScore.value)
+const raceRound = computed(() => racePlayerTimes.value.length + 1)
+const raceWinner = computed(() => racePlayerScore.value >= 5 ? 'You' : raceCpuScore.value >= 5 ? 'CPU' : '')
 const modeLabel = computed(() => mode.value === 'holding' ? holdReady.value ? 'Ready · release to start' : 'Keep holding' : ({ ready: 'Ready when you are', running: 'Solve in progress', 'holding-stop': 'Release to stop', inspection: 'Inspection', 'inspection-hold': 'Release to start' }[mode.value]))
 const navItems: { id: TimerPane; label: string }[] = [
   { id: 'timer', label: 'Timer' }, { id: 'algs', label: 'Algs' }, { id: 'stats', label: 'Stats' },
@@ -409,9 +413,13 @@ function stopSolve() {
   const solve: Solve = { id: makeId(), timeMs, penalty: runningPenalty.value, scramble: scramble.value, createdAt: new Date().toISOString() }
   currentSession.value.solves.push(solve)
   if (raceActive.value) {
-    racePlayerTimes.value.push(solve.penalty === 'DNF' ? Number.POSITIVE_INFINITY : effectiveMs(solve))
-    raceCpuTimes.value.push(Math.max(2510, timeMs - 2600 + Math.floor(Math.random() * 1200)))
-    if (racePlayerTimes.value.length >= 5) raceActive.value = false
+    const playerTime = solve.penalty === 'DNF' ? Number.POSITIVE_INFINITY : effectiveMs(solve)
+    const cpuTime = Math.max(2510, timeMs - 2600 + Math.floor(Math.random() * 1200))
+    racePlayerTimes.value.push(playerTime)
+    raceCpuTimes.value.push(cpuTime)
+    if (playerTime < cpuTime) racePlayerScore.value++
+    else raceCpuScore.value++
+    if (racePlayerScore.value >= 5 || raceCpuScore.value >= 5) raceActive.value = false
   }
   lastDisplay.value = formatSolve(solve)
   elapsedMs.value = timeMs
@@ -634,6 +642,9 @@ function startRace() {
   raceActive.value = true
   racePlayerTimes.value = []
   raceCpuTimes.value = []
+  racePlayerScore.value = 0
+  raceCpuScore.value = 0
+  scrambleLocked.value = false
   activePane.value = 'timer'
   scramble.value = makeScramble('333')
 }
@@ -706,7 +717,7 @@ onBeforeUnmount(() => {
 provide('speedTimerContext', reactive({
   close: () => emit('close'), store, activePane, navItems, profileInitials, currentPaneTitle, mode, holdReady, scramble, hydrated,
   events, selectedEvent, activeEvent, selectEvent, algSetOptions, algSetCounts, selectedAlgSet, currentAlg, currentAlgIndex, algPool, algRevealed, algsSeen, algsKnown, nextAlg, rateAlg,
-  raceActive, racePlayerTimes, raceCpuTimes, racePlayerAverage, raceCpuAverage, racePlayerBest, raceCpuBest, raceWins, startRace, stopRace,
+  raceActive, racePlayerTimes, raceCpuTimes, racePlayerAverage, raceCpuAverage, racePlayerBest, raceCpuBest, raceWins, racePlayerScore, raceCpuScore, raceRound, raceWinner, startRace, stopRace,
   scrambleLocked, copyStatus, refreshScramble, copyScramble, modeLabel, timerDisplay, handleTimerPointerDown, handleTimerPointerUp, handleTimerPointerCancel,
   isFullscreen, fullscreenMessage, toggleFullscreen, smartCube, smartCubeStatus, smartCubeConnecting, connectSmartCube,
   macAddressPromptOpen, macAddressDeviceName, macAddressDraft, submitCubeMacAddress, cancelCubeMacAddress: () => finishCubeMacAddress(null),
