@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Copy, Download, FileText, Grid2X2, Heart, LayoutDashboard, Menu, Pencil, Plus, RotateCcw, Search, Sparkles, Timer, Trash2, Video, X, Zap } from '@lucide/vue'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Bookmark, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Copy, Download, FileText, Grid2X2, Heart, LayoutDashboard, Menu, Pencil, Plus, RotateCcw, Search, Sparkles, Timer, Trash2, Trophy, Video, X, Zap } from '@lucide/vue'
 import { allLessons, beginnerLessons, cfopLessons, methodTracks } from '~/data/lessons'
 import type { Lesson, MethodTrack, Track } from '~/data/lessons'
 import { builtInCases, keyholeCases } from '~/utils/case-data'
@@ -19,7 +19,7 @@ import type { TwoLookSet } from '~/data/two-look'
 // @ts-ignore Shared annotation key for personal algorithms.
 import { algorithmKey } from '~/lib/algorithm-markings.js'
 
-type View = 'dashboard' | 'twolook' | 'two2' | 'fundamentals' | 'learn' | 'videos' | 'algorithms' | 'guides' | 'published' | 'methods' | 'solver' | 'timer' | 'collection' | 'cms'
+type View = 'cubedesk' | 'dashboard' | 'twolook' | 'two2' | 'fundamentals' | 'learn' | 'videos' | 'algorithms' | 'guides' | 'published' | 'methods' | 'solver' | 'timer' | 'algs' | 'race' | 'collection' | 'cms'
 type MethodEdit = Pick<MethodTrack, 'name' | 'shortName' | 'level' | 'focus' | 'summary' | 'guideUrl'>
 type CaseEdit = { name: string; group: string; description: string }
 type FaceKey = 'U' | 'R' | 'F' | 'D' | 'L' | 'B'
@@ -56,7 +56,7 @@ const cmsSaving = ref(false)
 const cmsStatus = ref('')
 const cmsError = ref('')
 const cmsEditingCaseId = ref<string | null>(null)
-const view = ref<View>('dashboard')
+const view = ref<View>('cubedesk')
 const fundamentalsPuzzle = ref<'2x2' | '3x3'>('3x3')
 const track = ref<Track>('beginner')
 const selectedLessonId = ref('notation')
@@ -84,6 +84,7 @@ const toast = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 
 const navItems = [
+  { id: 'cubedesk' as View, label: 'CubeDesk', icon: Timer },
   { id: 'dashboard' as View, label: 'Overview', icon: LayoutDashboard },
   { id: 'learn' as View, label: 'Learn to solve', icon: BookOpen },
   { id: 'videos' as View, label: 'CubeHead videos', icon: Video },
@@ -96,6 +97,8 @@ const navItems = [
   { id: 'published' as View, label: 'Published PDFs', icon: FileText },
   { id: 'cms' as View, label: 'Content manager', icon: Pencil },
   { id: 'timer' as View, label: 'Speed timer', icon: Timer },
+  { id: 'algs' as View, label: 'Alg trainer', icon: Grid2X2 },
+  { id: 'race' as View, label: 'Race CPU', icon: Trophy },
   { id: 'solver' as View, label: 'Guided solver', icon: Zap },
   { id: 'collection' as View, label: 'My collection', icon: Bookmark }
 ]
@@ -481,6 +484,7 @@ function nextInLesson() {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && view.value === 'cubedesk') { event.preventDefault(); go('dashboard'); return }
   if (event.key === 'Escape') { closeCase(); caseFormOpen.value = false; lessonEditorOpen.value = false; methodEditorOpen.value = false; mobileNavOpen.value = false }
   if (event.key === 'Tab') {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
@@ -563,7 +567,11 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
 </script>
 
 <template>
-  <div class="app-shell">
+  <div v-if="view === 'cubedesk'" class="cubedesk-embed-shell">
+    <iframe class="cubedesk-embed-frame" src="https://www.cubedesk.io/" title="CubeDesk speedcubing timer" allow="fullscreen; clipboard-read; clipboard-write; gamepad; bluetooth" allowfullscreen />
+    <div class="cubedesk-embed-tools"><span>CubeDesk · Fullscreen</span><span><kbd>Esc</kbd> HOME</span><button type="button" @click="go('dashboard')">Back to CubeFlow</button><a href="https://www.cubedesk.io/" target="_blank" rel="noopener noreferrer">Open CubeDesk ↗</a></div>
+  </div>
+  <div v-else class="app-shell">
     <Transition name="boot-fade"><div v-if="!hydrated" class="boot-screen" role="status" aria-label="Loading CubeFlow"><img class="boot-screen-logo" src="/cubeflow-logo.svg" alt="CubeFlow logo" /><p>Getting your cube studio ready</p></div></Transition>
     <nav class="mobile-dock" aria-label="Persistent navigation"><button v-for="item in navItems.filter(item => item.id !== 'videos')" :key="item.id" :class="{active:view===item.id}" :aria-current="view===item.id?'page':undefined" @click="go(item.id)"><component :is="item.icon" :size="18" /><span>{{ item.label }}</span></button></nav>
     <div v-if="mobileNavOpen" class="mobile-backdrop" @click="mobileNavOpen = false" />
@@ -615,6 +623,8 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
                 <button type="button" class="hero-primary" @click="openLesson(nextLesson.id)">Start learning <ArrowRight :size="18" /></button>
                 <button type="button" class="hero-secondary" @click="go('solver')">Try the solver <ArrowUpRight :size="17" /></button>
                 <button type="button" class="hero-secondary" @click="go('timer')"><Timer :size="16" /> Speed timer</button>
+              <button type="button" class="hero-secondary" @click="go('algs')"><Grid2X2 :size="16" /> Train algorithms</button>
+              <button type="button" class="hero-secondary" @click="go('race')"><Trophy :size="16" /> Race CPU</button>
               </div>
             </div>
             <HeroCube />
@@ -738,8 +748,8 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
           <SolverPanel />
         </template>
 
-        <template v-else-if="view === 'timer'">
-          <SpeedTimer @close="go('dashboard')" />
+        <template v-else-if="view === 'timer' || view === 'algs' || view === 'race'">
+          <SpeedTimer :key="view" :initial-pane="view === 'algs' ? 'algs' : view === 'race' ? 'race' : 'timer'" @close="go('dashboard')" />
         </template>
 
         <template v-else-if="view === 'collection'">
@@ -807,3 +817,7 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
     <div v-if="toast" class="toast" role="status"><Check :size="17" /> {{ toast }}</div>
   </div>
 </template>
+
+<style scoped>
+.cubedesk-embed-shell{position:fixed;inset:0;z-index:2000;background:#0b0d10;color:#e8edf2;font:500 11px Inter,system-ui,sans-serif}.cubedesk-embed-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}.cubedesk-embed-tools{position:absolute;z-index:2;left:16px;bottom:16px;display:flex;align-items:center;gap:12px;padding:9px 11px;border:1px solid #ffffff24;border-radius:10px;background:#101319eF;box-shadow:0 10px 36px #0007;backdrop-filter:blur(16px);opacity:.35;transition:opacity .2s}.cubedesk-embed-tools:hover,.cubedesk-embed-tools:focus-within{opacity:1}.cubedesk-embed-tools>span:first-child{padding-right:11px;border-right:1px solid #ffffff24;font-weight:700;letter-spacing:.04em}.cubedesk-embed-tools>span:nth-child(2){color:#9ba5b5;font-size:9px}.cubedesk-embed-tools kbd{padding:3px 5px;border:1px solid #ffffff30;border-radius:4px;background:#ffffff12;color:#fff;font:600 9px ui-monospace,monospace}.cubedesk-embed-tools button,.cubedesk-embed-tools a{padding:6px 9px;border:1px solid #ffffff25;border-radius:6px;background:transparent;color:#f1f5f9;font:600 10px Inter,system-ui,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer}.cubedesk-embed-tools button:hover,.cubedesk-embed-tools a:hover{background:#ffffff14}@media(max-width:560px){.cubedesk-embed-tools{left:9px;bottom:9px;gap:6px;padding:7px}.cubedesk-embed-tools>span:first-child{display:none}.cubedesk-embed-tools button,.cubedesk-embed-tools a{font-size:9px;padding:6px}}
+</style>

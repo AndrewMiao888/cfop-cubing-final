@@ -2,15 +2,21 @@
 import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue'
 import { connectSmartCube as openSmartCube } from 'btcube-web'
 import type { SmartCube } from 'btcube-web'
+import { builtInCases, keyholeCases } from '~/utils/case-data'
+import { cmllCases } from '~/data/cmll-cases'
+import { zbllCases } from '~/data/zbll-cases'
+import twoByTwoCases from '~/data/two-by-two-cases.json'
 
 const emit = defineEmits<{ close: [] }>()
-
 type Penalty = 'none' | '+2' | 'DNF'
 type TimerMode = 'ready' | 'holding' | 'running' | 'holding-stop' | 'inspection' | 'inspection-hold'
 type Solve = { id: string; timeMs: number; penalty: Penalty; scramble: string; createdAt: string }
 type Session = { id: string; name: string; createdAt: string; solves: Solve[] }
-type TimerPane = 'timer' | 'stats' | 'trainer' | 'solves' | 'sessions' | 'settings'
+type TimerPane = 'timer' | 'algs' | 'stats' | 'trainer' | 'race' | 'solves' | 'sessions' | 'settings'
+type EventId = '333' | '222' | '444' | '555' | '666' | '777' | '333oh' | '333bf' | 'sq1'
+type AlgCard = { id: string; set: string; name: string; cue: string; algorithm: string }
 type TimerStore = { activeSessionId: string; sessions: Session[]; inspectionEnabled: boolean; theme: 'dark' | 'light'; pattern: 'dots' | 'grid' | 'plain'; timerFont: 'clean' | 'mono'; profileName: string; profileColor: string }
+const props = defineProps<{ initialPane?: TimerPane }>()
 
 const STORAGE_KEY = 'cubeflow-speedtimer-v1'
 const INSPECTION_MS = 15_000
@@ -18,6 +24,20 @@ const INSPECTION_DNF_MS = 17_000
 const HOLD_TO_START_MS = 550
 const faces = ['R', 'L', 'U', 'D', 'F', 'B']
 const turns = ['', "'", '2']
+const events: { id: EventId; name: string; badge: string; length: number }[] = [
+  { id: '333', name: '3×3×3 Cube', badge: '3×3', length: 20 }, { id: '222', name: '2×2×2 Cube', badge: '2×2', length: 11 },
+  { id: '444', name: '4×4×4 Cube', badge: '4×4', length: 40 }, { id: '555', name: '5×5×5 Cube', badge: '5×5', length: 60 },
+  { id: '666', name: '6×6×6 Cube', badge: '6×6', length: 80 }, { id: '777', name: '7×7×7 Cube', badge: '7×7', length: 100 },
+  { id: '333oh', name: '3×3 One-Handed', badge: 'OH', length: 20 }, { id: '333bf', name: '3×3 Blindfolded', badge: '3BLD', length: 20 },
+  { id: 'sq1', name: 'Square-1', badge: 'SQ1', length: 12 }
+]
+const algCards: AlgCard[] = [
+  ...builtInCases.filter(item => ['F2L', 'OLL', 'PLL'].includes(item.set)).map(item => ({ id: item.id, set: item.set, name: item.name, cue: `${item.set} · ${item.group}`, algorithm: item.algorithm })),
+  ...keyholeCases.map(item => ({ id: item.id, set: 'Keyhole', name: item.name, cue: item.group, algorithm: item.algorithm })),
+  ...zbllCases.map(item => ({ id: item.id, set: 'ZBLL', name: `ZBLL ${item.family} ${item.number}`, cue: `${item.family} · ${item.subgroup}`, algorithm: item.algorithm })),
+  ...cmllCases.map(item => ({ id: item.id, set: 'CMLL', name: `${item.family} · ${item.cue}`, cue: `${item.family} family`, algorithm: item.moves })),
+  ...Object.entries(twoByTwoCases).flatMap(([set, items]) => (items as {id:string;group:string;name:string;algorithm:string}[]).map(item => ({ id: item.id, set: `2×2 ${set.toUpperCase()}`, name: item.name, cue: item.group, algorithm: item.algorithm })))
+]
 
 function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` }
 function makeSession(name: string): Session { return { id: makeId(), name, createdAt: new Date().toISOString(), solves: [] } }
@@ -25,15 +45,19 @@ function freshStore(): TimerStore {
   const first = { id: 'session-local', name: 'Session 1', createdAt: '', solves: [] }
   return { activeSessionId: first.id, sessions: [first], inspectionEnabled: false, theme: 'dark', pattern: 'dots', timerFont: 'clean', profileName: 'Cubing profile', profileColor: '#7c6ce0' }
 }
-function makeScramble() {
+function makeScramble(eventId: EventId = '333') {
+  if (eventId === 'sq1') return Array.from({ length: 12 }, () => `(${Math.floor(Math.random() * 12) - 5},${Math.floor(Math.random() * 12) - 5}) /`).join(' ')
+  const event = events.find(item => item.id === eventId) || events[0]!
   const sequence: string[] = []
   let previousFace = ''
   let previousAxis = ''
   const axisFor: Record<string, string> = { R: 'x', L: 'x', U: 'y', D: 'y', F: 'z', B: 'z' }
-  while (sequence.length < 20) {
+  while (sequence.length < event.length) {
     const face = faces[Math.floor(Math.random() * faces.length)]!
     if (face === previousFace || axisFor[face] === previousAxis) continue
-    sequence.push(face + turns[Math.floor(Math.random() * turns.length)])
+    const wide = ['444', '555', '666', '777'].includes(eventId) && Math.random() < 0.45
+    const move = wide ? `${Math.floor(Math.random() * (Number(eventId[0]) - 2)) + 2}${face}w` : face
+    sequence.push(move + turns[Math.floor(Math.random() * turns.length)])
     previousFace = face
     previousAxis = axisFor[face]!
   }
@@ -78,8 +102,17 @@ const store = ref<TimerStore>(freshStore())
 const hydrated = ref(false)
 const mode = ref<TimerMode>('ready')
 const holdReady = ref(false)
-const activePane = ref<TimerPane>('timer')
+const activePane = ref<TimerPane>(props.initialPane || 'timer')
 const trainingFocus = ref('Full solve')
+const selectedEvent = ref<EventId>('333')
+const selectedAlgSet = ref('OLL')
+const currentAlgIndex = ref(0)
+const algRevealed = ref(false)
+const algsSeen = ref(0)
+const algsKnown = ref(0)
+const raceActive = ref(false)
+const racePlayerTimes = ref<number[]>([])
+const raceCpuTimes = ref<number[]>([])
 const sessionNameDraft = ref('')
 const renameSessionId = ref<string | null>(null)
 const renameSessionOpen = computed(() => renameSessionId.value !== null)
@@ -118,10 +151,20 @@ const lastSolve = computed(() => solves.value.at(-1) || null)
 const recentSolves = computed(() => [...solves.value].reverse().slice(0, 30))
 const allRecentSolves = computed(() => [...solves.value].reverse())
 const allSolvesCount = computed(() => store.value.sessions.reduce((sum, item) => sum + item.solves.length, 0))
+const activeEvent = computed(() => events.find(item => item.id === selectedEvent.value) || events[0]!)
+const algSetOptions = computed(() => [...new Set(algCards.map(item => item.set))])
+const algSetCounts = computed(() => Object.fromEntries(algSetOptions.value.map(set => [set, algCards.filter(item => item.set === set).length])))
+const algPool = computed(() => algCards.filter(item => item.set === selectedAlgSet.value))
+const currentAlg = computed(() => algPool.value[currentAlgIndex.value] || algPool.value[0] || null)
+const racePlayerAverage = computed(() => { const values = racePlayerTimes.value.filter(Number.isFinite); return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null })
+const raceCpuAverage = computed(() => { const values = raceCpuTimes.value.filter(Number.isFinite); return values.length ? Math.max(3510, values.reduce((sum, value) => sum + value, 0) / values.length) : null })
+const racePlayerBest = computed(() => { const values = racePlayerTimes.value.filter(Number.isFinite); return values.length ? Math.min(...values) : null })
+const raceCpuBest = computed(() => { const values = raceCpuTimes.value.filter(Number.isFinite); return values.length ? Math.max(2510, Math.min(...values)) : null })
+const raceWins = computed(() => racePlayerTimes.value.filter((value, index) => value < (raceCpuTimes.value[index] ?? Infinity)).length)
 const modeLabel = computed(() => mode.value === 'holding' ? holdReady.value ? 'Ready · release to start' : 'Keep holding' : ({ ready: 'Ready when you are', running: 'Solve in progress', 'holding-stop': 'Release to stop', inspection: 'Inspection', 'inspection-hold': 'Release to start' }[mode.value]))
 const navItems: { id: TimerPane; label: string }[] = [
-  { id: 'timer', label: 'Timer' }, { id: 'stats', label: 'Stats' },
-  { id: 'trainer', label: 'Trainer' }, { id: 'solves', label: 'Solves' },
+  { id: 'timer', label: 'Timer' }, { id: 'algs', label: 'Algs' }, { id: 'stats', label: 'Stats' },
+  { id: 'trainer', label: 'Trainer' }, { id: 'race', label: 'Race CPU' }, { id: 'solves', label: 'Solves' },
   { id: 'sessions', label: 'Sessions' }, { id: 'settings', label: 'Settings' }
 ]
 const profileInitials = computed(() => store.value.profileName.trim().split(/\s+/).slice(0, 2).map(item => item[0]?.toUpperCase() || '').join('') || 'CP')
@@ -365,12 +408,17 @@ function stopSolve() {
   clearTick()
   const solve: Solve = { id: makeId(), timeMs, penalty: runningPenalty.value, scramble: scramble.value, createdAt: new Date().toISOString() }
   currentSession.value.solves.push(solve)
+  if (raceActive.value) {
+    racePlayerTimes.value.push(solve.penalty === 'DNF' ? Number.POSITIVE_INFINITY : effectiveMs(solve))
+    raceCpuTimes.value.push(Math.max(2510, timeMs - 2600 + Math.floor(Math.random() * 1200)))
+    if (racePlayerTimes.value.length >= 5) raceActive.value = false
+  }
   lastDisplay.value = formatSolve(solve)
   elapsedMs.value = timeMs
   runningPenalty.value = 'none'
   mode.value = 'ready'
   smartCubeSolveStarted.value = false
-  if (!scrambleLocked.value) scramble.value = makeScramble()
+  if (!scrambleLocked.value) scramble.value = makeScramble(selectedEvent.value)
 }
 function handleKeyDown(event: KeyboardEvent) {
   if (event.code !== 'Space' || event.repeat) return
@@ -519,7 +567,7 @@ function setPenalty(solveId: string, penalty: Penalty) {
   if (solve) solve.penalty = solve.penalty === penalty ? 'none' : penalty
 }
 function refreshScramble() {
-  if (!scrambleLocked.value) scramble.value = makeScramble()
+  if (!scrambleLocked.value) scramble.value = makeScramble(selectedEvent.value)
 }
 function deleteSolve(solveId: string) {
   const index = currentSession.value.solves.findIndex(item => item.id === solveId)
@@ -530,7 +578,7 @@ function createSession() {
   const session = makeSession(`Session ${store.value.sessions.length + 1}`)
   store.value.sessions.push(session)
   store.value.activeSessionId = session.id
-  scramble.value = makeScramble()
+  scramble.value = makeScramble(selectedEvent.value)
   lastDisplay.value = '0.00'
 }
 function openRenameSession(sessionId = currentSession.value.id) {
@@ -559,10 +607,37 @@ function startTrainingSession() {
   const session = makeSession(`${trainingFocus.value} practice`)
   store.value.sessions.push(session)
   store.value.activeSessionId = session.id
-  scramble.value = makeScramble()
+  scramble.value = makeScramble(selectedEvent.value)
   lastDisplay.value = '0.00'
   activePane.value = 'timer'
 }
+function selectEvent(requestedId: string) {
+  if (mode.value !== 'ready') return
+  const event = events.find(item => item.id === requestedId)
+  if (!event) return
+  selectedEvent.value = event.id
+  scrambleLocked.value = false
+  scramble.value = makeScramble(event.id)
+}
+function nextAlg() {
+  if (!algPool.value.length) return
+  currentAlgIndex.value = (currentAlgIndex.value + Math.floor(Math.random() * Math.max(1, algPool.value.length - 1)) + 1) % algPool.value.length
+  algRevealed.value = false
+}
+function rateAlg(known: boolean) {
+  algsSeen.value++
+  if (known) algsKnown.value++
+  nextAlg()
+}
+function startRace() {
+  if (mode.value !== 'ready' || selectedEvent.value !== '333') return
+  raceActive.value = true
+  racePlayerTimes.value = []
+  raceCpuTimes.value = []
+  activePane.value = 'timer'
+  scramble.value = makeScramble('333')
+}
+function stopRace() { raceActive.value = false }
 function clearSession() {
   if (!clearArmed.value) { clearArmed.value = true; return }
   currentSession.value.solves.splice(0)
@@ -602,7 +677,7 @@ onMounted(() => {
     if (saved) store.value = saved
   } catch { /* A fresh timer starts if a saved session is unreadable. */ }
   if (!currentSession.value.createdAt) currentSession.value.createdAt = new Date().toISOString()
-  scramble.value = makeScramble()
+  scramble.value = makeScramble(selectedEvent.value)
   hydrated.value = true
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('keyup', handleKeyUp)
@@ -630,6 +705,8 @@ onBeforeUnmount(() => {
 
 provide('speedTimerContext', reactive({
   close: () => emit('close'), store, activePane, navItems, profileInitials, currentPaneTitle, mode, holdReady, scramble, hydrated,
+  events, selectedEvent, activeEvent, selectEvent, algSetOptions, algSetCounts, selectedAlgSet, currentAlg, currentAlgIndex, algPool, algRevealed, algsSeen, algsKnown, nextAlg, rateAlg,
+  raceActive, racePlayerTimes, raceCpuTimes, racePlayerAverage, raceCpuAverage, racePlayerBest, raceCpuBest, raceWins, startRace, stopRace,
   scrambleLocked, copyStatus, refreshScramble, copyScramble, modeLabel, timerDisplay, handleTimerPointerDown, handleTimerPointerUp, handleTimerPointerCancel,
   isFullscreen, fullscreenMessage, toggleFullscreen, smartCube, smartCubeStatus, smartCubeConnecting, connectSmartCube,
   macAddressPromptOpen, macAddressDeviceName, macAddressDraft, submitCubeMacAddress, cancelCubeMacAddress: () => finishCubeMacAddress(null),
