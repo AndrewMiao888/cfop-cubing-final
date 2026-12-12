@@ -739,7 +739,7 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
         </template>
 
         <template v-else-if="view === 'timer'">
-          <SpeedTimer />
+          <SpeedTimer @close="go('dashboard')" />
         </template>
 
         <template v-else-if="view === 'collection'">
