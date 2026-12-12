@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, watch } from 'vue'
+import { connectSmartCube as openSmartCube } from 'btcube-web'
+import type { SmartCube } from 'btcube-web'
 
 const emit = defineEmits<{ close: [] }>()
 
@@ -13,6 +15,7 @@ type TimerStore = { activeSessionId: string; sessions: Session[]; inspectionEnab
 const STORAGE_KEY = 'cubeflow-speedtimer-v1'
 const INSPECTION_MS = 15_000
 const INSPECTION_DNF_MS = 17_000
+const HOLD_TO_START_MS = 550
 const faces = ['R', 'L', 'U', 'D', 'F', 'B']
 const turns = ['', "'", '2']
 
@@ -74,10 +77,12 @@ function restoreStore(value: unknown): TimerStore | null {
 const store = ref<TimerStore>(freshStore())
 const hydrated = ref(false)
 const mode = ref<TimerMode>('ready')
+const holdReady = ref(false)
 const activePane = ref<TimerPane>('timer')
 const trainingFocus = ref('Full solve')
 const sessionNameDraft = ref('')
-const renameSessionOpen = ref(false)
+const renameSessionId = ref<string | null>(null)
+const renameSessionOpen = computed(() => renameSessionId.value !== null)
 const deleteSessionArmed = ref<string | null>(null)
 const scramble = ref('')
 const scrambleLocked = ref(false)
@@ -89,8 +94,23 @@ const inspectionStartedAt = ref(0)
 const solveStartedAt = ref(0)
 const clearArmed = ref(false)
 const copyStatus = ref('')
+const isFullscreen = ref(false)
+const fullscreenMessage = ref('')
+const smartCube = shallowRef<SmartCube | null>(null)
+const smartCubeStatus = ref('')
+const smartCubeConnecting = ref(false)
+const smartCubeSolveStarted = ref(false)
+const macAddressPromptOpen = ref(false)
+const macAddressDeviceName = ref('')
+const macAddressDraft = ref('')
 const intervalId = ref<number | null>(null)
 let copyStatusTimeout: ReturnType<typeof setTimeout> | null = null
+let holdTimeout: ReturnType<typeof setTimeout> | null = null
+let cubeMoveSubscription: { unsubscribe: () => void } | null = null
+let cubeStateSubscription: { unsubscribe: () => void } | null = null
+let cubeConnectionSubscription: { unsubscribe: () => void } | null = null
+let macAddressResolver: ((address: string | null) => void) | null = null
+let cubeConnectionAbort: AbortController | null = null
 
 const currentSession = computed(() => store.value.sessions.find(item => item.id === store.value.activeSessionId) || store.value.sessions[0]!)
 const solves = computed(() => currentSession.value?.solves || [])
@@ -98,11 +118,11 @@ const lastSolve = computed(() => solves.value.at(-1) || null)
 const recentSolves = computed(() => [...solves.value].reverse().slice(0, 30))
 const allRecentSolves = computed(() => [...solves.value].reverse())
 const allSolvesCount = computed(() => store.value.sessions.reduce((sum, item) => sum + item.solves.length, 0))
-const modeLabel = computed(() => ({ ready: 'Ready when you are', holding: 'Release to start', running: 'Solve in progress', 'holding-stop': 'Release to stop', inspection: 'Inspection', 'inspection-hold': 'Release to start' }[mode.value]))
-const navItems: { id: TimerPane; label: string; icon: string }[] = [
-  { id: 'timer', label: 'Timer', icon: '◷' }, { id: 'stats', label: 'Stats', icon: '◴' },
-  { id: 'trainer', label: 'Trainer', icon: '⌁' }, { id: 'solves', label: 'Solves', icon: '≡' },
-  { id: 'sessions', label: 'Sessions', icon: '▤' }, { id: 'settings', label: 'Settings', icon: '⚙' }
+const modeLabel = computed(() => mode.value === 'holding' ? holdReady.value ? 'Ready · release to start' : 'Keep holding' : ({ ready: 'Ready when you are', running: 'Solve in progress', 'holding-stop': 'Release to stop', inspection: 'Inspection', 'inspection-hold': 'Release to start' }[mode.value]))
+const navItems: { id: TimerPane; label: string }[] = [
+  { id: 'timer', label: 'Timer' }, { id: 'stats', label: 'Stats' },
+  { id: 'trainer', label: 'Trainer' }, { id: 'solves', label: 'Solves' },
+  { id: 'sessions', label: 'Sessions' }, { id: 'settings', label: 'Settings' }
 ]
 const profileInitials = computed(() => store.value.profileName.trim().split(/\s+/).slice(0, 2).map(item => item[0]?.toUpperCase() || '').join('') || 'CP')
 const currentPaneTitle = computed(() => navItems.find(item => item.id === activePane.value)?.label || 'Timer')
@@ -295,6 +315,30 @@ function clearTick() {
   if (intervalId.value !== null) window.clearInterval(intervalId.value)
   intervalId.value = null
 }
+function clearHoldTimeout() {
+  if (holdTimeout) clearTimeout(holdTimeout)
+  holdTimeout = null
+}
+function beginHold() {
+  if (mode.value !== 'ready') return
+  clearHoldTimeout()
+  holdReady.value = false
+  mode.value = 'holding'
+  holdTimeout = setTimeout(() => { holdReady.value = true }, HOLD_TO_START_MS)
+}
+function releaseHold() {
+  if (mode.value !== 'holding') return
+  clearHoldTimeout()
+  const armed = holdReady.value
+  holdReady.value = false
+  mode.value = 'ready'
+  if (armed) beginInspectionOrSolve()
+}
+function cancelHold() {
+  clearHoldTimeout()
+  holdReady.value = false
+  if (mode.value === 'holding') mode.value = 'ready'
+}
 function beginInspectionOrSolve() {
   if (store.value.inspectionEnabled) {
     mode.value = 'inspection'
@@ -325,32 +369,144 @@ function stopSolve() {
   elapsedMs.value = timeMs
   runningPenalty.value = 'none'
   mode.value = 'ready'
+  smartCubeSolveStarted.value = false
   if (!scrambleLocked.value) scramble.value = makeScramble()
 }
 function handleKeyDown(event: KeyboardEvent) {
   if (event.code !== 'Space' || event.repeat) return
   const target = event.target as HTMLElement | null
-  if (target?.matches('input, textarea, select, button, a, [contenteditable="true"]')) return
+  if (target?.matches('input, textarea, select, a, [contenteditable="true"]') || (target?.matches('button') && !target.matches('.timer-display'))) return
   event.preventDefault()
-  if (mode.value === 'ready') mode.value = 'holding'
+  if (mode.value === 'ready') beginHold()
   else if (mode.value === 'running') mode.value = 'holding-stop'
   else if (mode.value === 'inspection') mode.value = 'inspection-hold'
 }
 function handleKeyUp(event: KeyboardEvent) {
   if (event.code !== 'Space') return
-  if (mode.value === 'holding') beginInspectionOrSolve()
+  if (mode.value === 'holding') releaseHold()
   else if (mode.value === 'holding-stop') stopSolve()
   else if (mode.value === 'inspection-hold') finishInspection()
 }
 function handleWindowBlur() {
-  if (mode.value === 'holding') mode.value = 'ready'
+  if (mode.value === 'holding') cancelHold()
   else if (mode.value === 'holding-stop') mode.value = 'running'
   else if (mode.value === 'inspection-hold') mode.value = 'inspection'
 }
-function toggleFromClick() {
-  if (mode.value === 'ready') beginInspectionOrSolve()
-  else if (mode.value === 'inspection') finishInspection()
-  else if (mode.value === 'running') stopSolve()
+function handleTimerPointerDown() {
+  if (mode.value === 'ready') beginHold()
+  else if (mode.value === 'running') mode.value = 'holding-stop'
+  else if (mode.value === 'inspection') mode.value = 'inspection-hold'
+}
+function handleTimerPointerUp() {
+  if (mode.value === 'holding') releaseHold()
+  else if (mode.value === 'holding-stop') stopSolve()
+  else if (mode.value === 'inspection-hold') finishInspection()
+}
+function handleTimerPointerCancel() {
+  if (mode.value === 'holding') cancelHold()
+  else if (mode.value === 'holding-stop') mode.value = 'running'
+  else if (mode.value === 'inspection-hold') mode.value = 'inspection'
+}
+function isSolvedFacelets(facelets?: string) {
+  if (!facelets || facelets.length !== 54) return false
+  const faceLength = facelets.length / 6
+  return Array.from({ length: 6 }, (_, index) => facelets.slice(index * faceLength, (index + 1) * faceLength)).every(face => face.split('').every(sticker => sticker === face[0]))
+}
+function unsubscribeCubeStreams() {
+  cubeMoveSubscription?.unsubscribe()
+  cubeStateSubscription?.unsubscribe()
+  cubeConnectionSubscription?.unsubscribe()
+  cubeMoveSubscription = cubeStateSubscription = cubeConnectionSubscription = null
+}
+function requestCubeMacAddress(device: BluetoothDevice): Promise<string | null> {
+  macAddressDeviceName.value = device.name || 'Smart cube'
+  macAddressDraft.value = ''
+  macAddressPromptOpen.value = true
+  return new Promise(resolve => { macAddressResolver = resolve })
+}
+function finishCubeMacAddress(address: string | null) {
+  const resolve = macAddressResolver
+  macAddressResolver = null
+  macAddressPromptOpen.value = false
+  resolve?.(address?.trim() || null)
+}
+function submitCubeMacAddress() { finishCubeMacAddress(macAddressDraft.value) }
+async function connectSmartCube() {
+  if (smartCube.value) {
+    const connected = smartCube.value
+    smartCube.value = null
+    smartCubeSolveStarted.value = false
+    unsubscribeCubeStreams()
+    try { await connected.commands.disconnect() }
+    catch { /* The cube may already be out of range. */ }
+    smartCubeStatus.value = 'Cube disconnected'
+    return
+  }
+  if (smartCubeConnecting.value) return
+  if (!('bluetooth' in navigator)) {
+    smartCubeStatus.value = 'Web Bluetooth is unavailable in this browser.'
+    return
+  }
+  smartCubeConnecting.value = true
+  smartCubeStatus.value = 'Choose your cube in the browser dialog.'
+  const controller = new AbortController()
+  cubeConnectionAbort = controller
+  try {
+    const cube = await openSmartCube({
+      onProgress: message => { smartCubeStatus.value = message },
+      getSavedMacAddress: async device => {
+        try { return localStorage.getItem(`cubeflow-cube-address-${device.id}`) }
+        catch { return null }
+      },
+      requestMacAddress: async device => {
+        const address = await requestCubeMacAddress(device)
+        if (address) {
+          try { localStorage.setItem(`cubeflow-cube-address-${device.id}`, address) }
+          catch { /* Keep the current connection if browser storage is unavailable. */ }
+        }
+        return address
+      },
+      signal: controller.signal
+    })
+    smartCube.value = cube
+    smartCubeStatus.value = `${cube.device.name || 'Smart cube'} connected · ${cube.protocol.toUpperCase()}`
+    cubeMoveSubscription = cube.events.moves.subscribe(() => {
+      if (mode.value === 'ready') { scramble.value = 'Smart cube solve'; startSolve('none') }
+      else if (mode.value === 'inspection' || mode.value === 'inspection-hold') { scramble.value = 'Smart cube solve'; finishInspection() }
+      else if (mode.value === 'running' && !smartCubeSolveStarted.value) scramble.value = 'Smart cube solve'
+      if (mode.value === 'running') smartCubeSolveStarted.value = true
+    })
+    cubeStateSubscription = cube.events.state.subscribe(state => {
+      if (smartCubeSolveStarted.value && mode.value === 'running' && isSolvedFacelets(state.facelets)) stopSolve()
+    })
+    cubeConnectionSubscription = cube.events.connection?.subscribe(event => {
+      if (event.type === 'disconnected') {
+        smartCube.value = null
+        smartCubeSolveStarted.value = false
+        smartCubeStatus.value = 'Cube disconnected'
+        unsubscribeCubeStreams()
+      }
+    }) || null
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Connection failed.'
+    smartCubeStatus.value = reason.toLowerCase().includes('cancel') ? 'Cube selection cancelled.' : `Could not connect: ${reason}`
+  } finally {
+    smartCubeConnecting.value = false
+    if (cubeConnectionAbort === controller) cubeConnectionAbort = null
+  }
+}
+async function toggleFullscreen(element: HTMLElement | null) {
+  fullscreenMessage.value = ''
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else if (element?.requestFullscreen) await element.requestFullscreen()
+    else fullscreenMessage.value = 'Fullscreen is unavailable in this browser.'
+  } catch {
+    fullscreenMessage.value = 'Fullscreen could not be enabled.'
+  }
+}
+function syncFullscreenState() {
+  isFullscreen.value = Boolean(document.fullscreenElement)
 }
 function onPenaltyChange(solveId: string, event: Event) {
   const target = event.target as HTMLSelectElement | null
@@ -377,15 +533,19 @@ function createSession() {
   scramble.value = makeScramble()
   lastDisplay.value = '0.00'
 }
-function openRenameSession() {
-  sessionNameDraft.value = currentSession.value.name
-  renameSessionOpen.value = true
+function openRenameSession(sessionId = currentSession.value.id) {
+  const session = store.value.sessions.find(item => item.id === sessionId)
+  if (!session) return
+  sessionNameDraft.value = session.name
+  renameSessionId.value = session.id
 }
 function saveSessionName() {
   const name = sessionNameDraft.value.trim().slice(0, 50)
-  if (name) currentSession.value.name = name
-  renameSessionOpen.value = false
+  const session = store.value.sessions.find(item => item.id === renameSessionId.value)
+  if (name && session) session.name = name
+  renameSessionId.value = null
 }
+function cancelRenameSession() { renameSessionId.value = null }
 function deleteSession(sessionId: string) {
   if (store.value.sessions.length <= 1) return
   if (deleteSessionArmed.value !== sessionId) { deleteSessionArmed.value = sessionId; return }
@@ -447,13 +607,20 @@ onMounted(() => {
   window.addEventListener('keydown', handleKeyDown)
   window.addEventListener('keyup', handleKeyUp)
   window.addEventListener('blur', handleWindowBlur)
+  document.addEventListener('fullscreenchange', syncFullscreenState)
 })
 onBeforeUnmount(() => {
+  cubeConnectionAbort?.abort()
+  finishCubeMacAddress(null)
   if (mode.value === 'running' || mode.value === 'holding-stop') stopSolve()
   clearTick()
+  clearHoldTimeout()
+  unsubscribeCubeStreams()
+  if (smartCube.value) void smartCube.value.commands.disconnect()
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('keyup', handleKeyUp)
   window.removeEventListener('blur', handleWindowBlur)
+  document.removeEventListener('fullscreenchange', syncFullscreenState)
   if (copyStatusTimeout) clearTimeout(copyStatusTimeout)
   if (hydrated.value) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store.value)) }
@@ -462,12 +629,14 @@ onBeforeUnmount(() => {
 })
 
 provide('speedTimerContext', reactive({
-  close: () => emit('close'), store, activePane, navItems, profileInitials, currentPaneTitle, mode, scramble, hydrated,
-  scrambleLocked, copyStatus, refreshScramble, copyScramble, modeLabel, timerDisplay, toggleFromClick,
+  close: () => emit('close'), store, activePane, navItems, profileInitials, currentPaneTitle, mode, holdReady, scramble, hydrated,
+  scrambleLocked, copyStatus, refreshScramble, copyScramble, modeLabel, timerDisplay, handleTimerPointerDown, handleTimerPointerUp, handleTimerPointerCancel,
+  isFullscreen, fullscreenMessage, toggleFullscreen, smartCube, smartCubeStatus, smartCubeConnecting, connectSmartCube,
+  macAddressPromptOpen, macAddressDeviceName, macAddressDraft, submitCubeMacAddress, cancelCubeMacAddress: () => finishCubeMacAddress(null),
   inspectionPenalty, lastSolve, formatSolve, lastIsPersonalBest, headlineStats, detailStats, chart, formatMs,
   distribution, maxDistribution, recordStats, trainingFocus, sessionMean, startTrainingSession,
   allRecentSolves, solves, currentSession, onPenaltyChange, deleteSolve, clearSession, clearArmed,
-  createSession, openRenameSession, renameSessionOpen, sessionNameDraft, saveSessionName, deleteSession,
+  createSession, openRenameSession, renameSessionOpen, sessionNameDraft, saveSessionName, cancelRenameSession, deleteSession,
   deleteSessionArmed, effectiveMs, setPenalty, recentSolves, currentStreak, allSolvesCount, railStats, exportCsv
 }))
 </script>
