@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
 const isAcademy = computed(() => route.path === '/cubeacademy' || route.path.startsWith('/cubeacademy/'))
+const isLegacy = computed(() => route.path === '/og' || route.path.startsWith('/og/'))
 
 useHead(() => isAcademy.value ? {
   title: 'Cube Academy — Cubing Made Simple',
@@ -15,7 +16,8 @@ useHead(() => isAcademy.value ? {
 
 <template>
   <NuxtRouteAnnouncer />
-  <LegacyCubeflow v-if="!isAcademy" />
+  <LegacyCubeflow v-if="isLegacy" initial-view="dashboard" />
+  <SpeedTimer v-else-if="!isAcademy" />
   <NuxtLayout v-else><NuxtPage /></NuxtLayout>
   <GlobalAlgSearch />
 </template>

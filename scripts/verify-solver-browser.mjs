@@ -13,7 +13,7 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce',acceptDownloads:true,hasTouch:true})
 const errors=[];page.on('pageerror',e=>errors.push(e.message))
 const state=alg=>model.facelets(model.apply(model.solved(),alg))
-async function enterStudio(){if(await page.locator('.timer-tools-button').count()){await page.locator('.timer-tools-button').click();await page.locator('.timer-tool-menu button').filter({hasText:'Learning studio'}).click()}}
+async function enterStudio(){}
 async function load(faces){
   await page.evaluate(f=>localStorage.setItem('cubeflow-solver-v1',JSON.stringify(f)),faces)
   await page.reload({waitUntil:'networkidle'})
@@ -22,7 +22,7 @@ async function load(faces){
 }
 try{
   for(let i=0;i<60;i++){try{if((await fetch(url)).ok)break}catch{}await new Promise(r=>setTimeout(r,250))}
-  await page.goto(url,{waitUntil:'networkidle'})
+  await page.goto(new URL('/og',url).toString(),{waitUntil:'networkidle'})
   await load(blankFaces())
   await page.getByRole('button',{name:'Solve this cube',exact:true}).click()
   assert.match(await page.getByRole('alert').textContent(),/48 stickers/)

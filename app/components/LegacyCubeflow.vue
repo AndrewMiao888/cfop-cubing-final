@@ -26,6 +26,7 @@ type FaceKey = 'U' | 'R' | 'F' | 'D' | 'L' | 'B'
 type DiagramSet = 'OLL' | 'PLL' | 'F2L'
 type FacePalette = Record<FaceKey, string>
 type DiagramPalettes = Record<DiagramSet, FacePalette>
+const props = defineProps<{ initialView?: View }>()
 type StudioState = {
   version: number
   preferredTrack: Track
@@ -56,7 +57,7 @@ const cmsSaving = ref(false)
 const cmsStatus = ref('')
 const cmsError = ref('')
 const cmsEditingCaseId = ref<string | null>(null)
-const view = ref<View>('timer')
+const view = ref<View>(props.initialView || 'timer')
 const fundamentalsPuzzle = ref<'2x2' | '3x3'>('3x3')
 const track = ref<Track>('beginner')
 const selectedLessonId = ref('notation')

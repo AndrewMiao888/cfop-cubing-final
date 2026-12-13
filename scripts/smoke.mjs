@@ -27,10 +27,11 @@ const missingResources = []
 page.on('pageerror', error => errors.push(error.message))
 page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push(message.text()) })
 page.on('response', response => { if (response.status() === 404) missingResources.push(response.url()) })
-const enterStudio = async () => { if (await page.locator('.timer-tools-button').count()) { await page.locator('.timer-tools-button').click(); await page.locator('.timer-tool-menu button').filter({ hasText: 'Learning studio' }).click() } }
+const legacyUrl = new URL('/og', url).toString()
+const enterStudio = async () => {}
 
 try {
-  await page.goto(url, { waitUntil: 'networkidle' })
+  await page.goto(legacyUrl, { waitUntil: 'networkidle' })
   await enterStudio()
   await assert.equal(await page.getByText('Every turn gets').count(), 1)
   fs.mkdirSync('.screenshots', { recursive: true })
