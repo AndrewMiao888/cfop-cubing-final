@@ -11,11 +11,10 @@ const authDir = await mkdtemp(join(tmpdir(), 'cubeflow-auth-'))
 const databasePath = join(authDir, 'cubeflow.sqlite')
 const port = 24000 + Math.floor(Math.random() * 10000)
 const base = `http://127.0.0.1:${port}`
-const email = `race-${randomBytes(6).toString('hex')}@example.test`
 const password = `Test-password-${randomBytes(8).toString('hex')}`
 const server = spawn(process.execPath, ['.output/server/index.mjs'], {
   cwd: process.cwd(),
-  env: { ...process.env, NODE_ENV: 'development', HOST: '127.0.0.1', PORT: String(port), AUTH_SECRET: randomBytes(32).toString('hex'), CUBEFLOW_DB_PATH: databasePath, CUBEFLOW_AUTH_DIR: '', BLOB_READ_WRITE_TOKEN: '', CMS_PASSWORD_HASH: '' },
+  env: { ...process.env, NODE_ENV: 'development', HOST: '127.0.0.1', PORT: String(port), AUTH_SECRET: randomBytes(32).toString('hex'), CUBEFLOW_SHARED_PASSWORD: password, CUBEFLOW_LOGIN_USERS: 'Darius,Andrew', CUBEFLOW_DB_PATH: databasePath, CUBEFLOW_AUTH_DIR: '', BLOB_READ_WRITE_TOKEN: '', CMS_PASSWORD_HASH: '' },
   stdio: ['ignore', 'pipe', 'pipe']
 })
 let serverOutput = ''
@@ -54,8 +53,8 @@ try {
   const initial = await api('/api/auth/me')
   assert.equal(initial.status, 200)
   assert.deepEqual(await initial.json(), { configured: true, authenticated: false, user: null })
-  const invalid = await api('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, displayName: 'Test Cubber', password: 'short' }) })
-  assert.equal(invalid.status, 400)
+  const disabledSignup = await api('/api/auth/signup', { method: 'POST', body: JSON.stringify({ username: 'Someone', password }) })
+  assert.equal(disabledSignup.status, 404)
 
   const installedChrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
   browser = await chromium.launch({ headless: true, ...(existsSync(installedChrome) ? { executablePath: installedChrome } : {}) })
@@ -81,11 +80,9 @@ try {
   await page.locator('.timer-nav button').filter({ hasText: /^Race/ }).click()
   await page.getByRole('heading', { name: 'Sign in to battle.' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Start first to 5' }).count(), 0)
-  await page.getByRole('button', { name: 'Sign up', exact: true }).click()
-  await page.getByLabel('Display name').fill('Test Cubber')
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Name').fill('Darius')
   await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByRole('button', { name: 'Log in', exact: true }).last().click()
   await page.getByRole('heading', { name: '1v1 battle' }).waitFor()
   assert.equal((await readFile(databasePath)).subarray(0, 15).toString(), 'SQLite format 3', 'Accounts and races must use a real SQLite database')
   await page.getByRole('button', { name: 'CPU', exact: true }).click()
@@ -116,12 +113,12 @@ try {
   await page.locator('.timer-account-menu button').filter({ hasText: 'Account' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('button', { name: 'Log in', exact: true }).last().waitFor()
-  const wrong = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password: 'Wrong-password-123' }) })
+  const wrong = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'Darius', password: 'Wrong-password-123' }) })
   assert.equal(wrong.status, 401)
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Name').fill('Darius')
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Log in', exact: true }).last().click()
-  await page.getByText('Ready for 1v1 battles').waitFor()
+  await page.getByText('Ready for live 1v1 battles').waitFor()
   await page.locator('.timer-nav button').filter({ hasText: 'Algs' }).click()
   assert((await page.locator('.alg-catalog button').count()) > 800, 'The trainer must display the complete bundled algorithm catalog')
   for (const set of ['F2L', 'OLL', 'PLL', 'ZBLL', 'CMLL']) assert.equal(await page.locator('.alg-trainer-side button').filter({ hasText: new RegExp(`^${set}`) }).count(), 1)
@@ -129,9 +126,8 @@ try {
   await page.getByRole('heading', { name: '1v1 battle' }).waitFor()
 
   const second = await request.newContext({ baseURL: base, extraHTTPHeaders: { 'Content-Type': 'application/json', Origin: base } })
-  const secondEmail = `opponent-${randomBytes(6).toString('hex')}@example.test`
-  const secondSignup = await second.post('/api/auth/signup', { data: { email: secondEmail, displayName: 'Race Opponent', password } })
-  assert.equal(secondSignup.status(), 200)
+  const secondLogin = await second.post('/api/auth/login', { data: { username: 'Andrew', password } })
+  assert.equal(secondLogin.status(), 200)
   const waiting = await context.request.post(`${base}/api/races/match`, { headers: { Origin: base } })
   assert.equal(waiting.status(), 200)
   const waitingRace = (await waiting.json()).race
@@ -149,12 +145,11 @@ try {
   }
   const completed = (await (await context.request.get(`${base}/api/races/state?id=${matchedRace.id}`)).json()).race
   assert.equal(completed.status, 'complete')
-  assert.equal(completed.players.find(player => player.displayName === 'Test Cubber').score, 5)
+  assert.equal(completed.players.find(player => player.displayName === 'Darius').score, 5)
+  assert(completed.players.some(player => player.displayName === 'Andrew'))
   await second.dispose()
 
-  const duplicate = await api('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, displayName: 'Test Cubber', password }) })
-  assert.equal(duplicate.status, 409)
-  console.log('Verified signup, login, CMS separation, CPU battle, and a signed-in two-player first-to-five online race.')
+  console.log('Verified private Darius/Andrew login, disabled signup, CMS separation, CPU battle, and a signed-in two-player first-to-five online race.')
 } finally {
   await Promise.race([browser ? browser.close() : Promise.resolve(), new Promise(resolvePromise => setTimeout(resolvePromise, 5000))])
   server.kill()

@@ -84,7 +84,7 @@ function restoreStore(value: unknown): TimerStore | null {
   }))
   if (!sessions.length) return null
   const activeSessionId = sessions.some(item => item.id === source.activeSessionId) ? source.activeSessionId! : sessions[0]!.id
-  const theme = source.theme === 'light' ? 'light' : 'dark'
+  const theme = 'dark' as const
   const pattern = source.pattern === 'grid' || source.pattern === 'plain' ? source.pattern : 'dots'
   const timerFont = source.timerFont === 'mono' ? 'mono' : 'clean'
   const profileColor = typeof source.profileColor === 'string' && /^#[\da-f]{6}$/i.test(source.profileColor) ? source.profileColor : '#7c6ce0'
@@ -671,7 +671,7 @@ async function refreshUserAuth(): Promise<UserAuthResponse> {
   } finally { authLoading.value = false }
   return auth.value
 }
-async function submitUserAuth(kind: 'login' | 'signup', details: { email: string; displayName: string; password: string }) {
+async function submitUserAuth(kind: 'login', details: { username: string; password: string }) {
   if (authSaving.value) return false
   authSaving.value = true
   authError.value = ''

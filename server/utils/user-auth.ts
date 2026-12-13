@@ -18,9 +18,18 @@ const sessionSeconds = 60 * 60 * 24 * 7
 const fakeSalt = '0'.repeat(32)
 const cleanSecret = (value: string | undefined) => (value || '').replace(/^\uFEFF/, '').trim().replace(/^(["'])(.*)\1$/, '$2')
 const sessionSecret = () => cleanSecret(process.env.AUTH_SECRET) || cleanSecret(process.env.BLOB_READ_WRITE_TOKEN) || cleanSecret(process.env.CMS_PASSWORD_HASH)
+const sharedLoginPassword = () => cleanSecret(process.env.CUBEFLOW_SHARED_PASSWORD)
+const configuredNames = () => (process.env.CUBEFLOW_LOGIN_USERS || 'Darius,Andrew').split(',').map(value => value.trim()).filter(Boolean)
+const accountEmail = (name: string) => `${name.toLowerCase()}@accounts.cubeflow.local`
 
 export function userAuthConfigured() {
-  return !!sessionSecret()
+  return !!sessionSecret() && validUserPassword(sharedLoginPassword())
+}
+
+export function normalizeLoginName(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const name = value.trim()
+  return configuredNames().find(item => item.toLowerCase() === name.toLowerCase()) || null
 }
 
 export function normalizeEmail(value: unknown): string | null {
@@ -36,7 +45,7 @@ export function normalizeDisplayName(value: unknown): string | null {
 }
 
 export function validUserPassword(value: unknown): value is string {
-  return typeof value === 'string' && value.length >= 10 && value.length <= 128
+  return typeof value === 'string' && value.length >= 8 && value.length <= 128
 }
 
 function idForEmail(email: string) { return createHash('sha256').update(email).digest('hex') }
@@ -78,6 +87,19 @@ export async function verifyUser(email: string, password: string): Promise<UserP
   const calculated = await passwordHash(password, user?.salt || fakeSalt)
   if (!user || !timingSafeEqual(Buffer.from(calculated, 'hex'), Buffer.from(user.passwordHash, 'hex'))) return null
   return publicUser(user)
+}
+
+async function ensureConfiguredUsers() {
+  const password = sharedLoginPassword()
+  for (const name of configuredNames()) {
+    const email = accountEmail(name)
+    if (!await readUser(idForEmail(email))) await registerUser(email, name, password)
+  }
+}
+
+export async function verifyLoginUser(name: string, password: string) {
+  await ensureConfiguredUsers()
+  return verifyUser(accountEmail(name), password)
 }
 
 function signature(id: string, expires: string) {

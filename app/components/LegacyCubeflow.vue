@@ -99,7 +99,7 @@ const navItems = [
   { id: 'timer' as View, label: 'Speed timer', icon: Timer },
   { id: 'algs' as View, label: 'Alg trainer', icon: Grid2X2 },
   { id: 'race' as View, label: 'Race CPU', icon: Trophy },
-  { id: 'account' as View, label: 'Log in / Sign up', icon: UserRound },
+  { id: 'account' as View, label: 'Log in', icon: UserRound },
   { id: 'solver' as View, label: 'Guided solver', icon: Zap },
   { id: 'collection' as View, label: 'My collection', icon: Bookmark }
 ]
@@ -622,7 +622,7 @@ onBeforeUnmount(() => { window.removeEventListener('cubeflow:open-case', handleG
                 <button type="button" class="hero-secondary" @click="go('timer')"><Timer :size="16" /> Speed timer</button>
                 <button type="button" class="hero-secondary" @click="go('algs')"><Grid2X2 :size="16" /> Train algorithms</button>
                 <button type="button" class="hero-secondary" @click="go('race')"><Trophy :size="16" /> Race CPU</button>
-                <button type="button" class="hero-secondary" @click="go('account')"><UserRound :size="16" /> Log in / Sign up</button>
+                <button type="button" class="hero-secondary" @click="go('account')"><UserRound :size="16" /> Log in</button>
               </div>
             </div>
             <HeroCube />
