@@ -2,19 +2,20 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { chromium, request } from 'playwright'
 
 const authDir = await mkdtemp(join(tmpdir(), 'cubeflow-auth-'))
+const databasePath = join(authDir, 'cubeflow.sqlite')
 const port = 24000 + Math.floor(Math.random() * 10000)
 const base = `http://127.0.0.1:${port}`
 const email = `race-${randomBytes(6).toString('hex')}@example.test`
 const password = `Test-password-${randomBytes(8).toString('hex')}`
 const server = spawn(process.execPath, ['.output/server/index.mjs'], {
   cwd: process.cwd(),
-  env: { ...process.env, NODE_ENV: 'development', HOST: '127.0.0.1', PORT: String(port), AUTH_SECRET: randomBytes(32).toString('hex'), CUBEFLOW_AUTH_DIR: authDir, BLOB_READ_WRITE_TOKEN: '', CMS_PASSWORD_HASH: '' },
+  env: { ...process.env, NODE_ENV: 'development', HOST: '127.0.0.1', PORT: String(port), AUTH_SECRET: randomBytes(32).toString('hex'), CUBEFLOW_DB_PATH: databasePath, CUBEFLOW_AUTH_DIR: '', BLOB_READ_WRITE_TOKEN: '', CMS_PASSWORD_HASH: '' },
   stdio: ['ignore', 'pipe', 'pipe']
 })
 let serverOutput = ''
@@ -25,6 +26,20 @@ let lastResponse = ''
 
 async function api(path, options = {}) {
   return fetch(`${base}${path}`, { ...options, headers: { 'Content-Type': 'application/json', Origin: base, ...options.headers } })
+}
+
+async function assertTimerButtonsDoNotOverlap(page, label) {
+  const buttons = page.locator('.timer-stage button:visible')
+  const boxes = []
+  for (let index = 0; index < await buttons.count(); index++) {
+    const box = await buttons.nth(index).boundingBox()
+    if (box) boxes.push({ index, ...box })
+  }
+  for (let left = 0; left < boxes.length; left++) for (let right = left + 1; right < boxes.length; right++) {
+    const a = boxes[left], b = boxes[right]
+    const overlaps = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0.5 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0.5
+    assert.equal(overlaps, false, `${label}: timer buttons ${a.index} and ${b.index} overlap`)
+  }
 }
 
 try {
@@ -50,6 +65,10 @@ try {
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.goto(base, { waitUntil: 'domcontentloaded' })
   await page.locator('.timer-nav').waitFor()
+  await assertTimerButtonsDoNotOverlap(page, 'desktop')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await assertTimerButtonsDoNotOverlap(page, 'mobile')
+  await page.setViewportSize({ width: 1440, height: 900 })
   assert.equal(await page.locator('video, iframe').count(), 0, 'The modern timer must not include video surfaces')
   assert.equal(await page.getByText('Learning studio', { exact: true }).count(), 0, 'The modern timer must not link into the legacy UI')
   const legacyPage = await context.newPage()
@@ -68,6 +87,7 @@ try {
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
   await page.getByRole('heading', { name: '1v1 battle' }).waitFor()
+  assert.equal((await readFile(databasePath)).subarray(0, 15).toString(), 'SQLite format 3', 'Accounts and races must use a real SQLite database')
   await page.getByRole('button', { name: 'CPU', exact: true }).click()
   const userCookie = (await context.cookies()).find(cookie => cookie.name === 'cubeflow-user-v1')
   assert(userCookie?.httpOnly, 'User session must be HttpOnly')
@@ -138,6 +158,10 @@ try {
 } finally {
   await Promise.race([browser ? browser.close() : Promise.resolve(), new Promise(resolvePromise => setTimeout(resolvePromise, 5000))])
   server.kill()
+  if (server.exitCode === null) await Promise.race([new Promise(resolvePromise => server.once('exit', resolvePromise)), new Promise(resolvePromise => setTimeout(resolvePromise, 5000))])
   if (!resolve(authDir).startsWith(`${resolve(tmpdir())}${sep}`)) throw new Error('Refusing to remove auth test data outside the temporary directory.')
-  await rm(authDir, { recursive: true, force: true })
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try { await rm(authDir, { recursive: true, force: true }); break }
+    catch (error) { if ((error).code !== 'EBUSY' || attempt === 9) throw error; await new Promise(resolvePromise => setTimeout(resolvePromise, 200)) }
+  }
 }
