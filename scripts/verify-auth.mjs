@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { chromium } from 'playwright'
+import { chromium, request } from 'playwright'
 
 const authDir = await mkdtemp(join(tmpdir(), 'cubeflow-auth-'))
 const port = 24000 + Math.floor(Math.random() * 10000)
@@ -49,8 +49,12 @@ try {
   const pageErrors = []
   page.on('pageerror', error => pageErrors.push(error.message))
   await page.goto(base, { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: /Tools/ }).waitFor()
+  await page.keyboard.press('/')
+  await page.getByText('Find an algorithm', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: /Tools/ }).click()
-  await page.locator('.timer-tool-menu button').filter({ hasText: 'Race CPU' }).click()
+  await page.locator('.timer-tool-menu button').filter({ hasText: /^Race/ }).click()
   await page.getByRole('heading', { name: 'Sign in to battle.' }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Start first to 5' }).count(), 0)
   await page.getByRole('button', { name: 'Sign up', exact: true }).click()
@@ -58,7 +62,8 @@ try {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
-  await page.getByRole('heading', { name: '1v1 CPU battle' }).waitFor()
+  await page.getByRole('heading', { name: '1v1 battle' }).waitFor()
+  await page.getByRole('button', { name: 'CPU', exact: true }).click()
   const userCookie = (await context.cookies()).find(cookie => cookie.name === 'cubeflow-user-v1')
   assert(userCookie?.httpOnly, 'User session must be HttpOnly')
   assert.equal(userCookie.sameSite, 'Strict')
@@ -93,14 +98,42 @@ try {
   await page.getByRole('button', { name: 'Log in', exact: true }).last().click()
   await page.getByText('Ready for 1v1 battles').waitFor()
   await page.getByRole('button', { name: /Tools/ }).click()
-  await page.locator('.timer-tool-menu button').filter({ hasText: 'Race CPU' }).click()
-  await page.getByRole('heading', { name: '1v1 CPU battle' }).waitFor()
+  await page.locator('.timer-tool-menu button').filter({ hasText: 'Algs' }).click()
+  assert((await page.locator('.alg-catalog button').count()) > 800, 'The trainer must display the complete bundled algorithm catalog')
+  for (const set of ['F2L', 'OLL', 'PLL', 'ZBLL', 'CMLL']) assert.equal(await page.locator('.alg-trainer-side button').filter({ hasText: new RegExp(`^${set}`) }).count(), 1)
+  await page.getByRole('button', { name: /Tools/ }).click()
+  await page.locator('.timer-tool-menu button').filter({ hasText: /^Race/ }).click()
+  await page.getByRole('heading', { name: '1v1 battle' }).waitFor()
+
+  const second = await request.newContext({ baseURL: base, extraHTTPHeaders: { 'Content-Type': 'application/json', Origin: base } })
+  const secondEmail = `opponent-${randomBytes(6).toString('hex')}@example.test`
+  const secondSignup = await second.post('/api/auth/signup', { data: { email: secondEmail, displayName: 'Race Opponent', password } })
+  assert.equal(secondSignup.status(), 200)
+  const waiting = await context.request.post(`${base}/api/races/match`, { headers: { Origin: base } })
+  assert.equal(waiting.status(), 200)
+  const waitingRace = (await waiting.json()).race
+  assert.equal(waitingRace.status, 'waiting')
+  const matched = await second.post('/api/races/match')
+  assert.equal(matched.status(), 200)
+  const matchedRace = (await matched.json()).race
+  assert.equal(matchedRace.id, waitingRace.id)
+  assert.equal(matchedRace.status, 'active')
+  for (let round = 1; round <= 5; round++) {
+    assert.equal((await context.request.post(`${base}/api/races/submit`, { headers: { Origin: base }, data: { id: matchedRace.id, round, timeMs: 4000 } })).status(), 200)
+    assert.equal((await second.post('/api/races/submit', { data: { id: matchedRace.id, round, timeMs: 5000 } })).status(), 200)
+    const state = await context.request.get(`${base}/api/races/state?id=${matchedRace.id}`)
+    assert.equal(state.status(), 200)
+  }
+  const completed = (await (await context.request.get(`${base}/api/races/state?id=${matchedRace.id}`)).json()).race
+  assert.equal(completed.status, 'complete')
+  assert.equal(completed.players.find(player => player.displayName === 'Test Cubber').score, 5)
+  await second.dispose()
 
   const duplicate = await api('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, displayName: 'Test Cubber', password }) })
   assert.equal(duplicate.status, 409)
-  console.log('Verified account signup, login, session cookie, logout, CMS separation, and a signed-in first-to-five CPU battle.')
+  console.log('Verified signup, login, CMS separation, CPU battle, and a signed-in two-player first-to-five online race.')
 } finally {
-  await browser?.close()
+  await Promise.race([browser ? browser.close() : Promise.resolve(), new Promise(resolvePromise => setTimeout(resolvePromise, 5000))])
   server.kill()
   if (!resolve(authDir).startsWith(`${resolve(tmpdir())}${sep}`)) throw new Error('Refusing to remove auth test data outside the temporary directory.')
   await rm(authDir, { recursive: true, force: true })

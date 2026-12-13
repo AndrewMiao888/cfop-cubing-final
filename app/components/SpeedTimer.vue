@@ -7,6 +7,7 @@ import { cmllCases } from '~/data/cmll-cases'
 import { zbllCases } from '~/data/zbll-cases'
 import twoByTwoCases from '~/data/two-by-two-cases.json'
 import type { UserAuthResponse } from '../../shared/user-auth'
+import type { OnlineRace, RaceResponse } from '../../shared/race'
 
 const emit = defineEmits<{ close: [] }>()
 type Penalty = 'none' | '+2' | 'DNF'
@@ -120,6 +121,10 @@ const auth = ref<UserAuthResponse>({ configured: false, authenticated: false, us
 const authLoading = ref(true)
 const authSaving = ref(false)
 const authError = ref('')
+const onlineRace = ref<OnlineRace | null>(null)
+const onlineRaceLoading = ref(false)
+const onlineRaceError = ref('')
+const onlineSubmittedRound = ref<number | null>(null)
 const sessionNameDraft = ref('')
 const renameSessionId = ref<string | null>(null)
 const renameSessionOpen = computed(() => renameSessionId.value !== null)
@@ -151,6 +156,7 @@ let cubeStateSubscription: { unsubscribe: () => void } | null = null
 let cubeConnectionSubscription: { unsubscribe: () => void } | null = null
 let macAddressResolver: ((address: string | null) => void) | null = null
 let cubeConnectionAbort: AbortController | null = null
+let onlineRacePoll: ReturnType<typeof setInterval> | null = null
 
 const currentSession = computed(() => store.value.sessions.find(item => item.id === store.value.activeSessionId) || store.value.sessions[0]!)
 const solves = computed(() => currentSession.value?.solves || [])
@@ -170,10 +176,12 @@ const raceCpuBest = computed(() => { const values = raceCpuTimes.value.filter(Nu
 const raceWins = computed(() => racePlayerScore.value)
 const raceRound = computed(() => racePlayerTimes.value.length + 1)
 const raceWinner = computed(() => racePlayerScore.value >= 5 ? 'You' : raceCpuScore.value >= 5 ? 'CPU' : '')
+const onlineSelf = computed(() => onlineRace.value?.players.find(item => item.id === auth.value.user?.id) || null)
+const onlineOpponent = computed(() => onlineRace.value?.players.find(item => item.id !== auth.value.user?.id) || null)
 const modeLabel = computed(() => mode.value === 'holding' ? holdReady.value ? 'Ready · release to start' : 'Keep holding' : ({ ready: 'Ready when you are', running: 'Solve in progress', 'holding-stop': 'Release to stop', inspection: 'Inspection', 'inspection-hold': 'Release to start' }[mode.value]))
 const navItems: { id: TimerPane; label: string }[] = [
   { id: 'timer', label: 'Timer' }, { id: 'algs', label: 'Algs' }, { id: 'stats', label: 'Stats' },
-  { id: 'trainer', label: 'Trainer' }, { id: 'race', label: 'Race CPU' }, { id: 'solves', label: 'Solves' },
+  { id: 'trainer', label: 'Trainer' }, { id: 'race', label: 'Race' }, { id: 'solves', label: 'Solves' },
   { id: 'sessions', label: 'Sessions' }, { id: 'settings', label: 'Settings' }, { id: 'account', label: 'Account' }
 ]
 const profileInitials = computed(() => (auth.value.user?.displayName || store.value.profileName).trim().split(/\s+/).slice(0, 2).map((item: string) => item[0]?.toUpperCase() || '').join('') || 'CP')
@@ -426,12 +434,16 @@ function stopSolve() {
     else raceCpuScore.value++
     if (racePlayerScore.value >= 5 || raceCpuScore.value >= 5) raceActive.value = false
   }
+  if (onlineRace.value?.status === 'active' && onlineSubmittedRound.value !== onlineRace.value.round) {
+    onlineSubmittedRound.value = onlineRace.value.round
+    void submitOnlineRaceTime(solve.penalty === 'DNF' ? 600_000 : effectiveMs(solve))
+  }
   lastDisplay.value = formatSolve(solve)
   elapsedMs.value = timeMs
   runningPenalty.value = 'none'
   mode.value = 'ready'
   smartCubeSolveStarted.value = false
-  if (!scrambleLocked.value) scramble.value = makeScramble(selectedEvent.value)
+  if (!scrambleLocked.value && !onlineRace.value) scramble.value = makeScramble(selectedEvent.value)
 }
 function handleKeyDown(event: KeyboardEvent) {
   if (event.code !== 'Space' || event.repeat) return
@@ -675,6 +687,7 @@ async function logoutUserAuth() {
   authSaving.value = true
   authError.value = ''
   try {
+    if (onlineRace.value) await leaveOnlineRace()
     await $fetch('/api/auth/logout', { method: 'POST', credentials: 'include' })
     auth.value = { configured: true, authenticated: false, user: null }
     raceActive.value = false
@@ -694,6 +707,53 @@ async function startRace() {
   scramble.value = makeScramble('333')
 }
 function stopRace() { raceActive.value = false }
+async function pollOnlineRace() {
+  if (!onlineRace.value) return
+  try {
+    const previousRound = onlineRace.value.round
+    const response = await $fetch<RaceResponse>('/api/races/state', { query: { id: onlineRace.value.id }, credentials: 'include', cache: 'no-store' })
+    onlineRace.value = response.race
+    onlineRaceError.value = ''
+    if (response.race?.status === 'active' && (response.race.round !== previousRound || scramble.value !== response.race.scramble)) {
+      selectedEvent.value = '333'
+      scramble.value = response.race.scramble
+      scrambleLocked.value = true
+      onlineSubmittedRound.value = null
+    }
+    if (response.race?.status === 'complete' || response.race?.status === 'cancelled') { scrambleLocked.value = false; if (onlineRacePoll) clearInterval(onlineRacePoll); onlineRacePoll = null }
+  } catch (error) { onlineRaceError.value = userAuthMessage(error) }
+}
+async function findOnlineRace() {
+  if (onlineRaceLoading.value || !(await refreshUserAuth()).authenticated) return
+  onlineRaceLoading.value = true
+  onlineRaceError.value = ''
+  try {
+    const response = await $fetch<RaceResponse>('/api/races/match', { method: 'POST', credentials: 'include' })
+    onlineRace.value = response.race
+    if (response.race?.status === 'active') { selectedEvent.value = '333'; scramble.value = response.race.scramble; scrambleLocked.value = true }
+    if (onlineRacePoll) clearInterval(onlineRacePoll)
+    onlineRacePoll = setInterval(() => void pollOnlineRace(), 1200)
+  } catch (error) { onlineRaceError.value = userAuthMessage(error) }
+  finally { onlineRaceLoading.value = false }
+}
+async function submitOnlineRaceTime(timeMs: number) {
+  const race = onlineRace.value
+  if (!race) return
+  try {
+    const response = await $fetch<{ race: OnlineRace | null }>('/api/races/submit', { method: 'POST', credentials: 'include', body: { id: race.id, round: race.round, timeMs } })
+    onlineRace.value = response.race
+  } catch (error) { onlineRaceError.value = userAuthMessage(error) }
+}
+async function leaveOnlineRace() {
+  const race = onlineRace.value
+  if (race) { try { await $fetch('/api/races/leave', { method: 'POST', credentials: 'include', body: { id: race.id } }) } catch { /* The local race still closes. */ } }
+  if (onlineRacePoll) clearInterval(onlineRacePoll)
+  onlineRacePoll = null
+  onlineRace.value = null
+  onlineSubmittedRound.value = null
+  scrambleLocked.value = false
+  refreshScramble()
+}
 function clearSession() {
   if (!clearArmed.value) { clearArmed.value = true; return }
   currentSession.value.solves.splice(0)
@@ -753,6 +813,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keyup', handleKeyUp)
   window.removeEventListener('blur', handleWindowBlur)
   document.removeEventListener('fullscreenchange', syncFullscreenState)
+  if (onlineRacePoll) clearInterval(onlineRacePoll)
   if (copyStatusTimeout) clearTimeout(copyStatusTimeout)
   if (hydrated.value) {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(store.value)) }
@@ -763,8 +824,9 @@ onBeforeUnmount(() => {
 provide('speedTimerContext', reactive({
   close: () => emit('close'), store, activePane, navItems, profileInitials, currentPaneTitle, mode, holdReady, scramble, hydrated,
   auth, authLoading, authSaving, authError, refreshUserAuth, submitUserAuth, logoutUserAuth,
-  events, selectedEvent, activeEvent, selectEvent, algSetOptions, algSetCounts, selectedAlgSet, currentAlg, currentAlgIndex, algPool, algRevealed, algsSeen, algsKnown, nextAlg, rateAlg,
+  events, selectedEvent, activeEvent, selectEvent, algCards, algSetOptions, algSetCounts, selectedAlgSet, currentAlg, currentAlgIndex, algPool, algRevealed, algsSeen, algsKnown, nextAlg, rateAlg,
   raceActive, racePlayerTimes, raceCpuTimes, racePlayerAverage, raceCpuAverage, racePlayerBest, raceCpuBest, raceWins, racePlayerScore, raceCpuScore, raceRound, raceWinner, startRace, stopRace,
+  onlineRace, onlineSelf, onlineOpponent, onlineRaceLoading, onlineRaceError, onlineSubmittedRound, findOnlineRace, pollOnlineRace, leaveOnlineRace,
   scrambleLocked, copyStatus, refreshScramble, copyScramble, modeLabel, timerDisplay, handleTimerPointerDown, handleTimerPointerUp, handleTimerPointerCancel,
   isFullscreen, fullscreenMessage, toggleFullscreen, smartCube, smartCubeStatus, smartCubeConnecting, connectSmartCube,
   macAddressPromptOpen, macAddressDeviceName, macAddressDraft, submitCubeMacAddress, cancelCubeMacAddress: () => finishCubeMacAddress(null),
